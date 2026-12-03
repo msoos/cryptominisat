@@ -1,18 +1,18 @@
 {
   "nodes": {
-    "cadiback": {
+    "meel-cadiback": {
       "inputs": {
-        "cadical": "cadical",
+        "meel-cadical": "meel-cadical",
         "nixpkgs": [
           "nixpkgs"
         ]
       },
       "locked": {
-        "lastModified": 1795379333,
-        "narHash": "sha256-3caoEfSSpz2F+EyZb0bYqZkpTPXXRHM8G3Lyr4F6wQc=",
+        "lastModified": 1796331972,
+        "narHash": "sha256-oSVWuOmpuC0BmVI8vnktDJSBHv3Q/x/Yc6reijuzUOs=",
         "owner": "meelgroup",
         "repo": "cadiback",
-        "rev": "7e1c56460359021e5ae52dc39c344d677ac17a65",
+        "rev": "a214a0e5ef5de1274489cefae5598662160768e4",
         "type": "github"
       },
       "original": {
@@ -22,19 +22,19 @@
         "type": "github"
       }
     },
-    "cadical": {
+    "meel-cadical": {
       "inputs": {
         "nixpkgs": [
-          "cadiback",
+          "meel-cadiback",
           "nixpkgs"
         ]
       },
       "locked": {
-        "lastModified": 1794644193,
-        "narHash": "sha256-chrxgtyToeKoWL+MfKkeyyjuHufSbrJivHSiLinOs0U=",
+        "lastModified": 1795561314,
+        "narHash": "sha256-SRnmd/zSVy/wRB6ddCZtpbeyjyCXHjnpWBbQhzhskac=",
         "owner": "meelgroup",
         "repo": "cadical",
-        "rev": "dd795586eed2285de5ee9dafa84ddeb85654a722",
+        "rev": "c3fa517de47e7089cd80b491397cd333b1938302",
         "type": "github"
       },
       "original": {
@@ -62,10 +62,10 @@
     },
     "root": {
       "inputs": {
-        "cadiback": "cadiback",
-        "cadical": [
-          "cadiback",
-          "cadical"
+        "meel-cadiback": "meel-cadiback",
+        "meel-cadical": [
+          "meel-cadiback",
+          "meel-cadical"
         ],
         "nixpkgs": "nixpkgs"
       }

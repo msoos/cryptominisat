@@ -2,20 +2,20 @@
   description = "an advanced incremental SAT solver";
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixpkgs-unstable";
-    cadiback = {
+    meel-cadiback = {
       url = "github:meelgroup/cadiback/main";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    # cadiback already depends on cadical; reuse that exact input rather than
-    # declaring our own, so flake.lock pins a single cadical revision.
-    cadical.follows = "cadiback/cadical";
+    # meel-cadiback already depends on meel-cadical; reuse that exact input
+    # rather than declaring our own, so flake.lock pins a single revision.
+    meel-cadical.follows = "meel-cadiback/meel-cadical";
   };
   outputs =
     {
       self,
       nixpkgs,
-      cadical,
-      cadiback,
+      meel-cadical,
+      meel-cadiback,
     }:
     let
       inherit (nixpkgs) lib;
@@ -29,8 +29,8 @@
           stdenv,
           fetchFromGitHub,
           cmake,
-          cadiback,
-          cadical,
+          meel-cadiback,
+          meel-cadical,
           pkg-config,
           gmp,
           zlib,
@@ -54,14 +54,14 @@
             pkg-config
           ];
           buildInputs = [
-            cadiback
-            cadical
+            meel-cadiback
+            meel-cadical
             gmp
             zlib
           ];
           cmakeFlags = [
-            "-Dcadical_DIR=${cadical}"
-            "-Dcadiback_DIR=${cadiback}"
+            "-Dcadical_DIR=${meel-cadical}"
+            "-Dcadiback_DIR=${meel-cadiback}"
           ];
         };
     in
@@ -70,8 +70,8 @@
         system:
         let
           cryptominisat = nixpkgsFor.${system}.callPackage cryptominisat-package {
-            cadical = cadical.packages.${system}.cadical;
-            cadiback = cadiback.packages.${system}.cadiback;
+            meel-cadical = meel-cadical.packages.${system}.meel-cadical;
+            meel-cadiback = meel-cadiback.packages.${system}.meel-cadiback;
           };
         in
         {
