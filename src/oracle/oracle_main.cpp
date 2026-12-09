@@ -145,9 +145,6 @@ int main(int argc, char* argv[]) {
         .default_value(0)
         .scan<'i', int>();
 
-    program.add_argument("--cache-cutoff")
-        .help("Solution-cache lookup cadence")
-        .default_value(1000).scan<'i', int>();
     program.add_argument("--db-clean-interval")
         .help("Conflicts between learned-clause DB cleans")
         .default_value(20000).scan<'i', int>();
@@ -173,7 +170,6 @@ int main(int argc, char* argv[]) {
     int verb = program.get<int>("--verb");
     int64_t max_mems = program.get<int64_t>("--max-mems");
     int do_vivify = program.get<int>("--vivify");
-    int cf_cache    = program.get<int>("--cache-cutoff");
     int cf_db_clean = program.get<int>("--db-clean-interval");
     int cf_t1       = program.get<int>("--tier1-max-glue");
     int cf_t2       = program.get<int>("--tier2-max-glue");
@@ -201,14 +197,12 @@ int main(int argc, char* argv[]) {
     sspp::oracle::Oracle oracle(cnf.num_vars, cnf.clauses);
     oracle.SetVerbosity(verb >= 2 ? 1 : 0);
     oracle.SetStrictMode(true);
-    oracle.SetCacheCutoff(cf_cache);
     oracle.SetDbCleanInterval(cf_db_clean);
     oracle.SetTier1MaxGlue(cf_t1);
     oracle.SetTier2MaxGlue(cf_t2);
     oracle.SetRestartFactor(cf_restart);
     if (verb >= 1) {
-        cout << "c Cutoffs: cache=" << cf_cache
-             << " db_clean=" << cf_db_clean
+        cout << "c Cutoffs: db_clean=" << cf_db_clean
              << " tier1<=" << cf_t1
              << " tier2<=" << cf_t2
              << " restart_factor=" << cf_restart << endl;

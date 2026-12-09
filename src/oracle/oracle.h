@@ -186,12 +186,10 @@ public:
 
     void SetAssumpLit(Lit lit, bool freeze);
     void SetVerbosity(uint32_t _verb) { verb=_verb;}
-    void SetCacheCutoff(uint32_t c) { cache_cutoff = c; }
     void SetRestartFactor(int f) { restart_factor = f; }
     void SetDbCleanInterval(uint32_t n) { db_clean_interval = n; }
     void SetTier1MaxGlue(int g) { tier1_max_glue = g; }
     void SetTier2MaxGlue(int g) { tier2_max_glue = g; }
-    int GetCacheLookupVar() const { return cache_lookup_var; }
     TriState Solve(const vector<Lit>& assumps, bool usecache=true, int64_t max_mems = 1000ULL*1000LL*1000LL);
     // Vivify all learned clauses: for each long learned clause, try to
     // remove literals by testing F ∧ NOT(clause \ {p}) for UNSAT. Must be
@@ -211,7 +209,7 @@ public:
     // Get the phase (polarity) of a variable from the last solution.
     // Returns 1 for true, 0 for false. Only valid after a SAT Solve().
     int GetPhase(Var v) const {
-        if (cached_solution) return cached_solution[v];
+        if (cached_sol >= 0) return CachedSolPhase(cached_sol, v);
         return vs[v].phase;
     }
     const Stats& getStats() const {return stats;}
@@ -230,7 +228,6 @@ public:
  private:
     bool strict_mode = false;
     uint32_t verb = 0;
-    uint32_t cache_cutoff = 1000;
     uint32_t db_clean_interval = 10000;
     int tier1_max_glue = 2;
     int tier2_max_glue = 6;
@@ -245,7 +242,7 @@ public:
     vector<VarC> vs;
 
     bool unsat = false;
-    const uint8_t* cached_solution = nullptr;
+    int64_t cached_sol = -1; // index of the cached model SatByCache matched
 
     const int vars;
     size_t orig_clauses_size = 0;
@@ -307,11 +304,11 @@ public:
     vector<Lit> LearnUip(size_t conflict_clause);
     int CDCLBT(size_t confl_clause, int min_level=0);
 
-    void rebuild_cache_lookup();
-    vector<uint8_t> sol_cache; // Caches found FULL solutions
-    array<vector<uint32_t>, 2> cache_lookup; //0/1 for literal cache_lookup_lit
-    int cache_lookup_var = 0; // 0 = unset
-    vector<uint64_t> cache_lookup_frequencies;
+    // Found models, 64 per block: bit i of sol_cache[b*(vars+1) + v] is v's value in model 64*b+i
+    vector<uint64_t> sol_cache;
+    size_t sol_cache_num = 0;
+    int CachedSolPhase(size_t i, Var v) const { return (sol_cache[(i/64)*(vars+1) + v] >> (i%64)) & 1; }
+    void KeepCachedSols(const vector<size_t>& keep);
     void AddSolToCache();
     bool SatByCache(const vector<Lit>& assumps);
     void ClearSolCache();

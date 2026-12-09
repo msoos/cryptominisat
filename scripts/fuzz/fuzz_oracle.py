@@ -263,14 +263,13 @@ def fuzz_one(args, test_num, seed, counters):
         # (very-low → constant DB churn, tiny tiers; high → defaults).
         # Keep these in sync with the corresponding presets in assump_fuzz.
         presets = {
-            "very-low": dict(cache=4,   db_clean=200,   t1=2, t2=3, restart=10),
-            "low":      dict(cache=100, db_clean=2000,  t1=3, t2=5, restart=100),
-            "high":     dict(cache=1000,db_clean=20000, t1=5, t2=6, restart=400),
+            "very-low": dict(db_clean=200,   t1=2, t2=3, restart=10),
+            "low":      dict(db_clean=2000,  t1=3, t2=5, restart=100),
+            "high":     dict(db_clean=20000, t1=5, t2=6, restart=400),
         }
         preset_name = rng.choice(list(presets.keys()))
         ps = presets[preset_name]
         cutoff_args = [
-            "--cache-cutoff",      str(ps["cache"]),
             "--db-clean-interval", str(ps["db_clean"]),
             "--tier1-max-glue",    str(ps["t1"]),
             "--tier2-max-glue",    str(ps["t2"]),

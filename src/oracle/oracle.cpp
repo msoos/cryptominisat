@@ -51,64 +51,48 @@ void Stats::Print() const {
 }
 
 void Oracle::AddSolToCache() {
-    const uint32_t stride = vars+1;
-    if (sol_cache.size() > max_cache_size*stride) {
+    const size_t stride = vars+1;
+    if (sol_cache_num > max_cache_size) {
         if (verb >= 1) {
             cout << "c o Oracle sol cache is very large, removing half entries. Current size: "
-                 << sol_cache.size() << endl;
+                 << sol_cache_num << endl;
         }
-        // remove half randomly
         vector<size_t> indices;
-        const size_t sz = sol_cache.size()/stride;
-        for (size_t i = 0; i < sz; i++) indices.push_back(i);
+        for (size_t i = 0; i < sol_cache_num; i++) indices.push_back(i);
         std::shuffle(indices.begin(), indices.end(), rand_gen);
-        vector<uint8_t> new_cache;
-        for (size_t i = 0; i < sz/2; i++) {
-            size_t idx = indices[i];
-            for (uint32_t j = 0; j < stride; j++) {
-                new_cache.push_back(sol_cache[idx*stride + j]);
-            }
-        }
-        sol_cache.swap(new_cache);
-        assert(sol_cache.size()%stride == 0);
-        rebuild_cache_lookup();
+        indices.resize(sol_cache_num/2);
+        KeepCachedSols(indices);
     }
 
-    sol_cache.push_back(255); // 0th variable, nonsense
-    for (Var i = 1; i <= vars; i++) {
-        assert(vs[i].phase == 0 || vs[i].phase == 1);
-        sol_cache.push_back(vs[i].phase);
+    if (sol_cache_num % 64 == 0) sol_cache.resize(sol_cache.size() + stride, 0);
+    uint64_t* blk = &sol_cache[(sol_cache_num/64)*stride];
+    const uint64_t bit = 1ULL << (sol_cache_num%64);
+    for (Var v = 1; v <= vars; v++) {
+        assert(vs[v].phase == 0 || vs[v].phase == 1);
+        if (vs[v].phase) blk[v] |= bit;
     }
-    assert(sol_cache.size()%stride == 0);
-
-    // add to lookup
-    if (cache_lookup_var != 0) {
-        auto val = vs[cache_lookup_var].phase;
-        cache_lookup[val].push_back(sol_cache.size()/stride - 1);
-        assert(cache_lookup[0].size() + cache_lookup[1].size() == sol_cache.size()/stride);
-    }
+    sol_cache_num++;
     stats.cache_added++;
 }
 
-void Oracle::rebuild_cache_lookup() {
-    const uint32_t stride = vars+1;
-    cache_lookup[0].clear();
-    cache_lookup[1].clear();
-    if (cache_lookup_var != 0) {
-        assert(cache_lookup_var < vars+1);
-        for (size_t i = 0; i < sol_cache.size()/stride; i++) {
-            auto val = sol_cache[i*stride + cache_lookup_var];
-            cache_lookup[val].push_back(i);
-        }
-        assert(cache_lookup[0].size() + cache_lookup[1].size() == sol_cache.size()/stride);
+void Oracle::KeepCachedSols(const vector<size_t>& keep) {
+    const size_t stride = vars+1;
+    vector<uint64_t> new_cache(((keep.size()+63)/64)*stride, 0);
+    for (size_t k = 0; k < keep.size(); k++) {
+        const uint64_t* from = &sol_cache[(keep[k]/64)*stride];
+        const uint32_t from_bit = keep[k]%64;
+        uint64_t* to = &new_cache[(k/64)*stride];
+        for (Var v = 1; v <= vars; v++) to[v] |= ((from[v] >> from_bit) & 1ULL) << (k%64);
     }
+    sol_cache.swap(new_cache);
+    sol_cache_num = keep.size();
+    cached_sol = -1;
 }
 
 void Oracle::ClearSolCache() {
     sol_cache.clear();
-    cache_lookup_var = 0;
-    rebuild_cache_lookup();
-    cache_lookup_frequencies.clear();
+    sol_cache_num = 0;
+    cached_sol = -1;
 }
 
 void Oracle::PruneSolCacheForVar(Var v, uint8_t phase) {
@@ -117,124 +101,45 @@ void Oracle::PruneSolCacheForVar(Var v, uint8_t phase) {
 }
 
 void Oracle::PruneSolCacheForVars(const std::pair<Var, uint8_t>* vps, size_t n) {
-    if (sol_cache.empty() || n == 0) return;
-    const uint32_t stride = vars+1;
-    assert(sol_cache.size()%stride == 0);
-    const size_t num_entries = sol_cache.size()/stride;
-    size_t write = 0;
-    for (size_t read = 0; read < num_entries; read++) {
-        bool keep = true;
-        const uint8_t* e = &sol_cache[read*stride];
-        for (size_t k = 0; k < n; k++) {
-            if (e[vps[k].first] != vps[k].second) { keep = false; break; }
-        }
-        if (!keep) continue;
-        if (write != read) {
-            std::memmove(&sol_cache[write*stride],
-                         &sol_cache[read*stride], stride);
-        }
-        write++;
+    if (sol_cache_num == 0 || n == 0) return;
+    vector<size_t> keep;
+    for (size_t i = 0; i < sol_cache_num; i++) {
+        bool ok = true;
+        for (size_t k = 0; k < n && ok; k++) ok = CachedSolPhase(i, vps[k].first) == vps[k].second;
+        if (ok) keep.push_back(i);
     }
-    sol_cache.resize(write * stride);
-    cached_solution = nullptr;
-    rebuild_cache_lookup();
+    KeepCachedSols(keep);
 }
 
+// Finds the first cached model in which all assumps are true.
 bool Oracle::SatByCache(const vector<Lit>& assumps) {
-    const uint32_t stride = vars+1;
-    if (stats.total_cache_lookups % cache_cutoff == (cache_cutoff/5) && verb >= 3) {
+    stats.total_cache_lookups++;
+    if (stats.total_cache_lookups % 1000 == 200 && verb >= 3) {
         cout << "c o [oracle] cache"
             << " usefulness: "
             << std::setprecision(0) << std::fixed << (double)stats.cache_useful/(double)stats.total_cache_lookups*100.0 << "%"
             << std::setprecision(2)
-            << " elements in cache: " << sol_cache.size()/stride
-            << " cache size distrib for lookup: " << cache_lookup[0].size() << " -- " << cache_lookup[1].size()
-            << endl;
+            << " elements in cache: " << sol_cache_num << endl;
     }
 
-    stats.total_cache_lookups++;
-    assert(sol_cache.size()%stride == 0);
-
-    if (cache_lookup_frequencies.empty()) {
-        cache_lookup_frequencies.resize(vars+1, 0);
-    }
-    assert(cache_lookup_frequencies.size() == (uint32_t)vars+1);
-
-    for (const Lit& l : assumps) cache_lookup_frequencies[VarOf(l)]++;
-    if ((stats.total_cache_lookups % cache_cutoff == cache_cutoff - 1) &&
-        sol_cache.size() >= stride) {
-        vector<uint32_t> occs_int(stride, 0);
-        const uint64_t sz = sol_cache.size();
-        for (uint64_t i = 0; i < sz; i+=stride) {
-            for(uint64_t i2 = 1; i2 < stride; i2++) {
-                occs_int[i2] += sol_cache[i + i2];
-            }
-        }
-        const double n_entries = (double)sz / (double)stride;
-        vector<double> occs(stride, 0.0);
-        for(uint64_t i = 1; i < stride; i++) {
-            auto& o = occs[i];
-            o = (double)occs_int[i]/n_entries;
-            o = (o < 0.5) ? o : (1.0 - o);
-        }
-        vector<int> v;
-        for(int i = 1; i <= vars; i++) v.push_back(i);
-        std::sort(v.begin(), v.end(), [&](int a, int b){
-            double fa = (double)cache_lookup_frequencies[a]*occs[a];
-            double fb = (double)cache_lookup_frequencies[b]*occs[b];
-            return fa > fb;
-        });
-        cache_lookup_var = v[0];
-        rebuild_cache_lookup();
-    }
-
-
-    // Check if cache var is assumps
-    bool found = false;
-    bool val;
-    if (cache_lookup_var != 0) {
-        for(const auto& l: assumps) {
-            if (VarOf(l) == cache_lookup_var) {
-                found = true;
-                val = IsPos(l);
-                break;
-            }
-        }
-    }
-
+    const size_t stride = vars+1;
+    const size_t nblocks = (sol_cache_num+63)/64;
     uint64_t checks = 0;
-    const uint8_t* cache_base = sol_cache.data();
-    const uint8_t* match = nullptr;
-    if (found) {
-        for(const auto& idx : cache_lookup[val]) {
-            const uint8_t* entry = cache_base + idx*stride;
-            bool ok = true;
-            // all our assumptions must be in the solution
-            for (const Lit& l : assumps) {
-                checks++;
-                if (entry[VarOf(l)] == !IsPos(l)) { ok = false; break; }
-            }
-            if (ok) { match = entry; break; }
+    for (size_t b = 0; b < nblocks; b++) {
+        const uint64_t* blk = &sol_cache[b*stride];
+        uint64_t m = (b+1 == nblocks && sol_cache_num%64) ? (1ULL << (sol_cache_num%64)) - 1 : ~0ULL;
+        for (const Lit& l : assumps) {
+            checks++;
+            m &= IsPos(l) ? blk[VarOf(l)] : ~blk[VarOf(l)];
+            if (!m) break;
         }
-    } else {
-        const uint8_t* const cache_end = cache_base + sol_cache.size();
-        for (const uint8_t* entry = cache_base; entry < cache_end; entry += stride) {
-            bool ok = true;
-            // all our assumptions must be in the solution
-            for (const Lit& l : assumps) {
-                checks++;
-                if (entry[VarOf(l)] == !IsPos(l)) { ok = false; break; }
-            }
-            if (ok) { match = entry; break; }
+        if (m) {
+            stats.mems += checks/20;
+            cached_sol = b*64 + __builtin_ctzll(m);
+            return true;
         }
     }
     stats.mems += checks/20;
-
-    if (match) {
-        cached_solution = match;
-        return true;
-    }
-    // Not in the cache
     return false;
 }
 
@@ -1145,7 +1050,7 @@ TriState Oracle::Solve(const vector<Lit>& assumps, bool usecache, int64_t max_me
     int64_t mems_startup = stats.mems;
     if (unsat) return false;
     if (usecache && SatByCache(assumps)) {stats.cache_useful++; return true;}
-    cached_solution = nullptr;
+    cached_sol = -1;
     oclv("SOLVE called ");
     // TODO: solution caching
     for (const auto& lit : assumps) {
@@ -1209,7 +1114,7 @@ bool Oracle::FreezeUnit(Lit unit) {
     // The freeze (and any level-1 propagation it triggered) may have
     // invalidated cached full solutions. Drop any entries that now
     // contradict the newly-committed level-1 assignments.
-    if (strict_mode && !sol_cache.empty()) {
+    if (strict_mode && sol_cache_num) {
         vector<std::pair<Var, uint8_t>> phases;
         phases.reserve(decided.size() - pre_decided);
         for (size_t i = pre_decided; i < decided.size(); i++) {
