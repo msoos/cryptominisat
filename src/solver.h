@@ -459,6 +459,7 @@ class Solver : public Searcher
         vector<vector<uint16_t>> compute_edge_weights() const;
         vector<OracleDat> order_clauses_for_oracle() const;
         void dump_cls_oracle(const string fname, const vector<OracleDat>& cs);
+        void dump_for_oracle(const char* token) const;
         bool find_equivs();
         bool oracle_vivif(int fast, bool& finished);
         lbool oracle_vivif_cls(sspp::oracle::Oracle& oracle, vector<vector<int>>& clauses,

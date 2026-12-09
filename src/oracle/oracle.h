@@ -146,6 +146,7 @@ struct ORACLE_PUBLIC Stats {
     int64_t learned_clauses = 0;
     int64_t learned_bin_clauses = 0;
     int64_t learned_units = 0;
+    int64_t learned_lits = 0;
     int64_t conflicts = 0;
     int64_t nontriv_redu = 0;
     int64_t forgot_clauses = 0;

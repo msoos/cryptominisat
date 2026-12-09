@@ -616,6 +616,7 @@ void Oracle::UnDecide(int level) {
 
 size_t Oracle::AddLearnedClause(const vector<Lit>& clause) {
     stats.learned_clauses++;
+    stats.learned_lits += clause.size();
     if (clause.size() == 2) stats.learned_bin_clauses++;
     assert(clause.size() >= 2);
 

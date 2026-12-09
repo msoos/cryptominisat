@@ -375,6 +375,8 @@ class DLL_PUBLIC SolverConf
         int oracle_get_learnts; // get oracle learnt clauses
         int oracle_removed_is_learnt; // clauses removed by Oracle should be learnt
         int oracle_find_bins;
+        std::string oracle_dump; // file prefix; empty = no dump
+        int oracle_rotate = 1;
 
         // SAT sweeping with kitten (occ-sweep)
         int do_sweep = 1;
