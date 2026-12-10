@@ -377,6 +377,7 @@ class DLL_PUBLIC SolverConf
         int oracle_find_bins;
         std::string oracle_dump; // file prefix; empty = no dump
         int oracle_rotate = 1;
+        int oracle_skip_bins = 0;
 
         // SAT sweeping with kitten (occ-sweep)
         int do_sweep = 1;
