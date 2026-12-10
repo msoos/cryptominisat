@@ -669,6 +669,7 @@ bool Solver::oracle_sparsify(bool fast)
     }
     SparsifyRotator rot(cls_no_ind, nVars());
     uint32_t rot_bad_model = 0;
+    uint32_t pre_proven = 0;
     vector<int8_t> assumps_map(nVars()+tot_cls+1, 2);
     CCNROraclePre ccnr(solver);
     ccnr.init(cls, nVars()+tot_cls, &assumps_map);
@@ -714,6 +715,34 @@ bool Solver::oracle_sparsify(bool fast)
             keep_proven();
         }
     }
+    // Cheap SAT calls for the clauses from `from` on: one that proves a clause
+    // needed keeps it at once, shortening the clauses learnt from then on
+    uint64_t tot_lits = 0;
+    for (const auto& cl: cls_no_ind) tot_lits += cl.size();
+    const int64_t pre_mems = 10*tot_lits;
+    const int64_t trigger_mems = (int64_t)conf.oracle_pre_trigger*tot_lits;
+    bool pre_done = !conf.oracle_rotate;
+    auto prove_ahead = [&](uint32_t from) {
+        vector<sspp::Lit> neg;
+        for (uint32_t j = from; j < tot_cls; j++) {
+            if (rot.state[j] != SparsifyRotator::untested) continue;
+            if (oracle.getStats().mems > mems_per_call/2) break;
+            const auto ind = orclit(Lit(nVars()+j, false));
+            oracle.SetAssumpLit(ind, false);
+            neg.clear();
+            for (const int l: cls_no_ind[j]) neg.push_back(sspp::Neg(l));
+            if (oracle.Solve(neg, false, pre_mems).isTrue()) {
+                rot.state[j] = SparsifyRotator::proven;
+                rot.num_proven++;
+                pre_proven++;
+                rot.newly_proven.push_back(j);
+                const bool ok = rot.rotate(j, [&](uint32_t v) { return (uint8_t)oracle.GetPhase(v); });
+                assert(ok);
+                rot_bad_model += !ok;
+                keep_proven();
+            } else oracle.SetAssumpLit(sspp::Neg(ind), false);
+        }
+    };
     for (uint32_t i = 0; i < tot_cls; i++) {
         if ((10*i)/(tot_cls) != last_printed) {
             verb_print(1, "[oracle-sparsify] done with " << ((10*i)/(tot_cls))*10 << " %"
@@ -764,7 +793,24 @@ bool Solver::oracle_sparsify(bool fast)
             ret = sspp::oracle::TriState(true);
         } else {
             verb_print(3, "[oracle-sparsify] ccnr-oracle UNKNOWN");
-            ret = oracle.Solve(tmp, false, mems);
+            if (!pre_done) {
+                // An expensive call: first prove what cheap calls can, then retry
+                ret = oracle.Solve(tmp, false, std::min(mems, trigger_mems));
+                if (ret.isUnknown()) {
+                    pre_done = true;
+                    // Needed means needed with all clauses on, clause i too
+                    const auto ind = orclit(Lit(nVars()+i, false));
+                    oracle.SetAssumpLit(sspp::Neg(ind), false);
+                    prove_ahead(i+1);
+                    if (rot.state[i] == SparsifyRotator::proven) {
+                        // kept already
+                        rot.state[i] = SparsifyRotator::kept;
+                        continue;
+                    }
+                    oracle.SetAssumpLit(ind, false);
+                    ret = oracle.Solve(tmp, false, mems);
+                }
+            } else ret = oracle.Solve(tmp, false, mems);
             if (ret.isUnknown()) {
                 /*out of time*/
                 unknown++;
@@ -899,7 +945,7 @@ bool Solver::oracle_sparsify(bool fast)
         << " props: " << print_value_kilo_mega(oracle.getStats().propagations)
         << " conflicts: " << print_value_kilo_mega(oracle.getStats().conflicts)
         << " avg learnt sz: " << safe_div(oracle.getStats().learned_lits, oracle.getStats().learned_clauses)
-        << " rotation-proven: " << rot.num_proven << " rot-work: " << print_value_kilo_mega(rot.work)
+        << " rotation-proven: " << rot.num_proven << " pre-proven: " << pre_proven << " rot-work: " << print_value_kilo_mega(rot.work)
         << " rot-bad-model: " << rot_bad_model
         << " restarts: " << print_value_kilo_mega(oracle.getStats().restarts)
         << " mems: " << print_value_kilo_mega(oracle.getStats().mems));
