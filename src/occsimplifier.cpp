@@ -1319,14 +1319,15 @@ bool OccSimplifier::eliminate_vars()
 
         uint32_t n_cls_now   = sum_irred_cls_longs() + solver->bin_tri.irred_bins;
         uint32_t n_vars_now  = solver->get_num_free_vars();
-        double cl_inc_rate = 2.0;
-        if (n_cls_last != 0) {
-          cl_inc_rate = (double)n_cls_now   / n_cls_last;
-        }
-
-        double var_dec_rate = 1.0;
-        if (n_vars_now != 0) {
-            var_dec_rate = (double)n_vars_last / n_vars_now;
+        double cl_inc_rate;
+        double var_dec_rate;
+        {
+            //FE_DIVBYZERO is unmasked: clang must not hoist the divisions past the guards
+            #if defined(__clang__)
+            #pragma clang fp exceptions(maytrap)
+            #endif
+            cl_inc_rate = n_cls_last != 0 ? (double)n_cls_now / n_cls_last : 2.0;
+            var_dec_rate = n_vars_now != 0 ? (double)n_vars_last / n_vars_now : 1.0;
         }
         verb_print((last_elimed > 0 ? 1 : 2),
         "[occ-bve] grow " << grow << " v-elim " << last_elimed
