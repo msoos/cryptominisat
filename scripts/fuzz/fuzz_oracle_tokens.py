@@ -68,7 +68,6 @@ def one(args, seed, d):
             "--oraclefindbins", str(rng.choice([0, 1, 6])),
             "--oraclegetlearnts", str(rng.randint(0, 1)),
             "--oracleremovedislearnt", str(rng.randint(0, 1)),
-            "--oracleskipbins", str(rng.randint(0, 1)),
             "--seed", str(rng.randint(0, 100))]
     outs = []
     for rot in [0, 1]:

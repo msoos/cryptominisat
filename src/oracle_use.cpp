@@ -129,7 +129,7 @@ lbool Solver::oracle_vivif_cls(sspp::oracle::Oracle& oracle, vector<vector<int>>
         uint64_t& lits_rem) {
     for (uint32_t i = 0; i < clauses.size(); i++) {
         // Backbone has been found, this will never be shorter
-        if ((backbone_found || conf.oracle_skip_bins) && clauses[i].size() == 2) continue;
+        if (backbone_found && clauses[i].size() == 2) continue;
 
         for (int j = 0; j < (int)clauses[i].size(); j++) {
             if (oracle.getStats().mems > tot_mems) return l_Undef;
@@ -221,7 +221,6 @@ void Solver::dump_for_oracle(const char* token) const {
       << " --oraclefindbins " << conf.oracle_find_bins
       << " --oraclegetlearnts " << conf.oracle_get_learnts
       << " --oracleremovedislearnt " << conf.oracle_removed_is_learnt
-      << " --oracleskipbins " << conf.oracle_skip_bins
       << " --seed " << conf.orig_seed << " " << fname << "\n"
       << "p cnf " << nVars() << " " << units.size() + irred_cls.size() << "\n";
     for (const auto& l: units) f << l << " 0\n";

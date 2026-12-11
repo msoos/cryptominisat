@@ -235,7 +235,6 @@ template<class F> void for_each_conf_opt(SolverConf& conf, F&& f) {
     f({"--oracleremovedislearnt", "Clauses removed by the oracle are re-added as redundant instead of being deleted"}, conf.oracle_removed_is_learnt);
     f({"--oraclefindbins", "[0..] Effort spent looking for binary clauses during oracle vivification. 0 = off"}, conf.oracle_find_bins);
     f({"--oraclerotate", "Oracle sparsify: prove clauses needed by recursive model rotation of the models found, skipping their SAT calls", true}, conf.oracle_rotate);
-    f({"--oracleskipbins", "Oracle vivify: never try to shorten binary clauses (that is probing)", true}, conf.oracle_skip_bins);
     f({"--oracledump", "Write the CNF every oracle-vivif / oracle-sparsify call starts from to PREFIX-<n>-<token>.cnf, the header holding the command that replays it. Empty = off", true}, conf.oracle_dump);
     f({"--congruence", "Congruence closure over AND/XOR gates (the 'congruence' schedule token)", true}, conf.do_congruence);
     f({"--congruenceandsz", "Max clause size of AND gates for congruence closure", true}, conf.congruence_and_max_size);
