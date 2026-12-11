@@ -466,8 +466,10 @@ public:
     enum : uint8_t { untested = 0, kept = 1, removed = 2, proven = 3 };
 
     SparsifyRotator(const vector<vector<int>>& _cls, uint32_t _nvars) :
-        cls(_cls), nvars(_nvars), occ(2*(_nvars+1)), val(_nvars+1, 0), truecnt(_cls.size(), 0), state(_cls.size(), untested)
+        cls(_cls), nvars(_nvars), occ(2*(_nvars+1)), val(_nvars+1, 0), truecnt(_cls.size(), 0),
+        state(_cls.size(), untested), is_dirty(_nvars+1, 1)
     {
+        for (uint32_t v = 1; v <= nvars; v++) dirty.push_back(v);
         for (uint32_t j = 0; j < cls.size(); j++) {
             for (int l: cls[j]) {
                 occ[l].push_back(j);
@@ -480,15 +482,83 @@ public:
     void set_removed(uint32_t j) {
         if (state[j] != removed && truecnt[j] == 0) num_false--;
         state[j] = removed;
+        mark_dirty(j);
     }
 
     // model(v) is the value of var v in 1..nvars. Returns false if the model
     // is not as expected, then nothing is proven.
     template<class F> bool rotate(uint32_t i, F model) {
+        sync(model);
+        if (num_false != 1 || truecnt[i] != 0) return false;
+        dfs(i);
+        // One flip in clause i may give a model of all clauses: seed from it
+        for (int l: cls[i]) {
+            const uint32_t v = sspp::VarOf(l);
+            flip(v);
+            const bool model = num_false == 0;
+            if (model) seed_here();
+            flip(v);
+            if (model) break;
+        }
+        return true;
+    }
+
+    // From a model of all non-removed clauses, proves needed every clause that
+    // is the only one a single flip falsifies, and rotates on from there.
+    template<class F> bool seed(F model) {
+        sync(model);
+        if (num_false != 0) return false;
+        seed_here();
+        return true;
+    }
+
+    // val is a model of all non-removed clauses. Only checks dirty vars: the
+    // others' check finds what it did the last time.
+    void seed_here() {
+        track = false;
+        for (uint32_t v: dirty) {
+            is_dirty[v] = 0;
+            flip(v);
+            if (num_false == 1) {
+                const int now_false = val[v] ? sspp::NegLit(v) : sspp::PosLit(v);
+                for (uint32_t k: occ[now_false]) {
+                    if (truecnt[k] != 0 || state[k] == removed) continue;
+                    if (state[k] == untested) {
+                        state[k] = proven;
+                        num_proven++;
+                        newly_proven.push_back(k);
+                        dfs(k);
+                    }
+                    break;
+                }
+            }
+            flip(v);
+        }
+        dirty.clear();
+        track = true;
+    }
+
+    const vector<vector<int>>& cls;
+    const uint32_t nvars;
+    vector<vector<uint32_t>> occ;
+    vector<uint8_t> val;
+    vector<uint32_t> truecnt;
+    vector<uint8_t> state;
+    vector<uint32_t> newly_proven;
+    uint64_t work = 0;
+    uint32_t num_proven = 0;
+    uint32_t num_false = 0; // clauses not removed and falsified by val
+
+private:
+    template<class F> void sync(F model) {
         for (uint32_t v = 1; v <= nvars; v++) if (val[v] != model(v)) flip(v);
         work += nvars;
-        if (num_false != 1 || truecnt[i] != 0) return false;
+    }
 
+    // val falsifies exactly clause i
+    void dfs(uint32_t i) {
+        const bool track_before = track;
+        track = false;
         frames.clear();
         frames.push_back({i, 0, 0});
         while (!frames.empty()) {
@@ -506,24 +576,27 @@ public:
             if (num_false == 1 && state[k] == untested) {
                 state[k] = proven;
                 num_proven++;
+                newly_proven.push_back(k);
                 f.flipped = v;
                 frames.push_back({k, 0, 0});
             } else flip(v);
         }
-        return true;
+        track = track_before;
     }
 
-    const vector<vector<int>>& cls;
-    const uint32_t nvars;
-    vector<vector<uint32_t>> occ;
-    vector<uint8_t> val;
-    vector<uint32_t> truecnt;
-    vector<uint8_t> state;
-    uint64_t work = 0;
-    uint32_t num_proven = 0;
-    uint32_t num_false = 0; // clauses not removed and falsified by val
+    // A var's seed check depends on its value and on the clauses it is the
+    // only true literal of: mark it when either changes
+    bool track = true;
+    vector<uint8_t> is_dirty;
+    vector<uint32_t> dirty;
+    void mark_dirty(uint32_t j) {
+        for (int l: cls[j]) {
+            const uint32_t v = sspp::VarOf(l);
+            if (!is_dirty[v]) { is_dirty[v] = 1; dirty.push_back(v); }
+        }
+        work += cls[j].size();
+    }
 
-private:
     struct Frame { uint32_t c; uint32_t at; uint32_t flipped; };
     vector<Frame> frames;
 
@@ -532,11 +605,16 @@ private:
         val[v] ^= 1;
         const int now_true = val[v] ? sspp::PosLit(v) : sspp::NegLit(v);
         for (uint32_t j: occ[now_true]) {
-            if (truecnt[j]++ == 0 && state[j] != removed) num_false--;
+            const uint32_t c = truecnt[j]++;
+            if (c == 0 && state[j] != removed) num_false--;
+            if (track && c == 1) mark_dirty(j);
         }
         for (uint32_t j: occ[sspp::Neg(now_true)]) {
-            if (--truecnt[j] == 0 && state[j] != removed) num_false++;
+            const uint32_t c = --truecnt[j];
+            if (c == 0 && state[j] != removed) num_false++;
+            if (track && c == 1) mark_dirty(j);
         }
+        if (track && !is_dirty[v]) { is_dirty[v] = 1; dirty.push_back(v); }
         work += occ[now_true].size() + occ[sspp::Neg(now_true)].size();
     }
 };
@@ -591,6 +669,7 @@ bool Solver::oracle_sparsify(bool fast)
     }
     SparsifyRotator rot(cls_no_ind, nVars());
     uint32_t rot_bad_model = 0;
+    uint32_t pre_proven = 0;
     vector<int8_t> assumps_map(nVars()+tot_cls+1, 2);
     CCNROraclePre ccnr(solver);
     ccnr.init(cls, nVars()+tot_cls, &assumps_map);
@@ -616,6 +695,54 @@ bool Solver::oracle_sparsify(bool fast)
     int64_t mems_per_call = solver->conf.global_timeout_multiplier*333LL*1000LL*1000LL * solver->conf.oracle_mult;
     if (fast) mems_per_call /= 3;
     sspp::oracle::TriState ret;
+    // A clause proven needed stays needed as clauses get removed: keep it right
+    // away, so its indicator stays out of the clauses the oracle learns
+    auto keep_proven = [&]() {
+        for (uint32_t k: rot.newly_proven) {
+            auto l = orclit(Lit(nVars()+k, true));
+            oracle.SetAssumpLit(l, true);
+            assumps_map[sspp::VarOf(l)] = sspp::IsPos(l);
+            assumps_changed.push_back(sspp::VarOf(l));
+        }
+        rot.newly_proven.clear();
+    };
+    if (conf.oracle_rotate) {
+        ret = oracle.Solve({}, false, mems);
+        if (ret.isTrue()) {
+            const bool ok = rot.seed([&](uint32_t v) { return (uint8_t)oracle.GetPhase(v); });
+            assert(ok);
+            rot_bad_model += !ok;
+            keep_proven();
+        }
+    }
+    // Cheap SAT calls for the clauses from `from` on: one that proves a clause
+    // needed keeps it at once, shortening the clauses learnt from then on
+    uint64_t tot_lits = 0;
+    for (const auto& cl: cls_no_ind) tot_lits += cl.size();
+    const int64_t pre_mems = 10*tot_lits;
+    const int64_t trigger_mems = (int64_t)conf.oracle_pre_trigger*tot_lits;
+    bool pre_done = !conf.oracle_rotate;
+    auto prove_ahead = [&](uint32_t from) {
+        vector<sspp::Lit> neg;
+        for (uint32_t j = from; j < tot_cls; j++) {
+            if (rot.state[j] != SparsifyRotator::untested) continue;
+            if (oracle.getStats().mems > mems_per_call/2) break;
+            const auto ind = orclit(Lit(nVars()+j, false));
+            oracle.SetAssumpLit(ind, false);
+            neg.clear();
+            for (const int l: cls_no_ind[j]) neg.push_back(sspp::Neg(l));
+            if (oracle.Solve(neg, false, pre_mems).isTrue()) {
+                rot.state[j] = SparsifyRotator::proven;
+                rot.num_proven++;
+                pre_proven++;
+                rot.newly_proven.push_back(j);
+                const bool ok = rot.rotate(j, [&](uint32_t v) { return (uint8_t)oracle.GetPhase(v); });
+                assert(ok);
+                rot_bad_model += !ok;
+                keep_proven();
+            } else oracle.SetAssumpLit(sspp::Neg(ind), false);
+        }
+    };
     for (uint32_t i = 0; i < tot_cls; i++) {
         if ((10*i)/(tot_cls) != last_printed) {
             verb_print(1, "[oracle-sparsify] done with " << ((10*i)/(tot_cls))*10 << " %"
@@ -627,10 +754,6 @@ bool Solver::oracle_sparsify(bool fast)
 
         if (conf.oracle_rotate && rot.state[i] == SparsifyRotator::proven) {
             rot.state[i] = SparsifyRotator::kept;
-            auto l = orclit(Lit(nVars()+i, true));
-            oracle.SetAssumpLit(l, true);
-            assumps_map[sspp::VarOf(l)] = sspp::IsPos(l);
-            assumps_changed.push_back(sspp::VarOf(l));
             continue;
         }
 
@@ -670,7 +793,24 @@ bool Solver::oracle_sparsify(bool fast)
             ret = sspp::oracle::TriState(true);
         } else {
             verb_print(3, "[oracle-sparsify] ccnr-oracle UNKNOWN");
-            ret = oracle.Solve(tmp, false, mems);
+            if (!pre_done) {
+                // An expensive call: first prove what cheap calls can, then retry
+                ret = oracle.Solve(tmp, false, std::min(mems, trigger_mems));
+                if (ret.isUnknown()) {
+                    pre_done = true;
+                    // Needed means needed with all clauses on, clause i too
+                    const auto ind = orclit(Lit(nVars()+i, false));
+                    oracle.SetAssumpLit(sspp::Neg(ind), false);
+                    prove_ahead(i+1);
+                    if (rot.state[i] == SparsifyRotator::proven) {
+                        // kept already
+                        rot.state[i] = SparsifyRotator::kept;
+                        continue;
+                    }
+                    oracle.SetAssumpLit(ind, false);
+                    ret = oracle.Solve(tmp, false, mems);
+                }
+            } else ret = oracle.Solve(tmp, false, mems);
             if (ret.isUnknown()) {
                 /*out of time*/
                 unknown++;
@@ -690,6 +830,7 @@ bool Solver::oracle_sparsify(bool fast)
                 }
                 assert(ok);
                 rot_bad_model += !ok;
+                keep_proven();
             }
             // We need this clause, can't remove
             auto l = orclit(Lit(nVars()+i, true));
@@ -804,7 +945,7 @@ bool Solver::oracle_sparsify(bool fast)
         << " props: " << print_value_kilo_mega(oracle.getStats().propagations)
         << " conflicts: " << print_value_kilo_mega(oracle.getStats().conflicts)
         << " avg learnt sz: " << safe_div(oracle.getStats().learned_lits, oracle.getStats().learned_clauses)
-        << " rotation-proven: " << rot.num_proven << " rot-work: " << print_value_kilo_mega(rot.work)
+        << " rotation-proven: " << rot.num_proven << " pre-proven: " << pre_proven << " rot-work: " << print_value_kilo_mega(rot.work)
         << " rot-bad-model: " << rot_bad_model
         << " restarts: " << print_value_kilo_mega(oracle.getStats().restarts)
         << " mems: " << print_value_kilo_mega(oracle.getStats().mems));

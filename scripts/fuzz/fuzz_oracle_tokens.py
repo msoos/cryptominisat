@@ -68,15 +68,20 @@ def one(args, seed, d):
             "--oraclefindbins", str(rng.choice([0, 1, 6])),
             "--oraclegetlearnts", str(rng.randint(0, 1)),
             "--oracleremovedislearnt", str(rng.randint(0, 1)),
+            "--oraclepretrig", str(rng.choice([0, 1, 200])),
             "--seed", str(rng.randint(0, 100))]
     outs = []
     for rot in [0, 1]:
         out = os.path.join(d, "out-%d-rot%d.cnf" % (seed, rot))
-        _, budget_out = oraclerun(args, opts + ["--oraclerotate", str(rot)], cnf, out)
-        outs.append((out, budget_out))
+        try:
+            stdout, budget_out = oraclerun(args, opts + ["--oraclerotate", str(rot)], cnf, out)
+        except RuntimeError as e:
+            return "FAIL seed %d opts %s --oraclerotate %d: %s" % (seed, " ".join(opts), rot, str(e)[-600:])
+        outs.append((out, budget_out, re.findall(r"(?:removed|lits-rem): (\d+)", stdout),
+                     any(int(u) for u in re.findall(r"learnt-units: (\d+)", stdout))))
 
     cnt_in = count(args, cnf)
-    for out, _ in outs:
+    for out, _, _, _ in outs:
         onvars, ocls = read_cnf(out)
         both = os.path.join(d, "both-%d.cnf" % seed)
         write_cnf(both, max(nvars, onvars), cls + ocls)
@@ -84,8 +89,14 @@ def one(args, seed, d):
         if onvars != nvars or not cnt_in == c_out == c_both:
             return "FAIL seed %d opts %s: nvars %d/%d count in %d out %d both %d (%s)" % (
                 seed, " ".join(opts), nvars, onvars, cnt_in, c_out, c_both, out)
-    if not outs[0][1] and not outs[1][1] and open(outs[0][0]).read() != open(outs[1][0]).read():
-        return "FAIL seed %d opts %s: --oraclerotate 0/1 outputs differ" % (seed, " ".join(opts))
+    # Same removal decisions; the outputs also match unless a learnt unit simplified
+    # them. An UNSAT input may be found UNSAT by one run only.
+    if cnt_in != 0 and not outs[0][1] and not outs[1][1]:
+        if outs[0][2] != outs[1][2]:
+            return "FAIL seed %d opts %s: --oraclerotate 0/1 removed %s vs %s" % (
+                seed, " ".join(opts), outs[0][2], outs[1][2])
+        if not outs[0][3] and not outs[1][3] and open(outs[0][0]).read() != open(outs[1][0]).read():
+            return "FAIL seed %d opts %s: --oraclerotate 0/1 outputs differ" % (seed, " ".join(opts))
     return "ok"
 
 
