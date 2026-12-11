@@ -622,9 +622,20 @@ static void yals_log_end (Yals * yals) {
 #endif
 /*------------------------------------------------------------------------*/
 
-static double yals_avg (double a, double b) { return b ? a/b : 0; }
+/* cryptominisat5 unmasks FE_DIVBYZERO: clang must not hoist a/b past 'b ?' */
+static double yals_avg (double a, double b) {
+#if defined(__clang__)
+#pragma clang fp exceptions(maytrap)
+#endif
+  return b ? a/b : 0;
+}
 
-static double yals_pct (double a, double b) { return b ? 100.0 * a / b : 0; }
+static double yals_pct (double a, double b) {
+#if defined(__clang__)
+#pragma clang fp exceptions(maytrap)
+#endif
+  return b ? 100.0 * a / b : 0;
+}
 
 #if defined (_MSC_VER) || defined (__MINGW32__) || defined(_WIN32)
 double yals_process_time () {
