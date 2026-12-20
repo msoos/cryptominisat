@@ -134,6 +134,9 @@ Simplification:
 | `congruenceandsz` | Largest AND-gate clause congruence closure considers |
 | `congruencexorsz` | Largest XOR-gate clause congruence closure considers |
 | `absbudget` | Intree and distill budgets are absolute, not relative to search effort |
+| `oraclerotate` | Oracle sparsification: keep clauses proven needed by model rotation without a SAT call |
+| `oraclepretrig` | With `oraclerotate`: mems per literal a SAT call may take before later clauses get cheap SAT calls first |
+| `oracledump` | File prefix to write the CNF of every oracle call to. Empty = off |
 | `scc` | Find and replace equivalent literals |
 | `intree` | Intree probing |
 | `transred` | Transitive reduction of binary clauses |

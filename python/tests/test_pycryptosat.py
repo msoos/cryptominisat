@@ -22,7 +22,9 @@
 
 from array import array
 import os
+import signal
 import sys
+import threading
 import unittest
 import time
 
@@ -184,7 +186,7 @@ class TestSolve(unittest.TestCase):
 
     def test_add_clauses_array_unterminated(self):
         cls = array('i', [1, 2, 0, 1, 2])
-        self.assertRaises(ValueError, self.solver.add_clause, cls)
+        self.assertRaises(ValueError, self.solver.add_clauses, cls)
 
     def test_bad_iter(self):
         class Liar:
@@ -619,6 +621,9 @@ EXPOSED_OPTIONS = {
     "congruenceandsz": ["3", "8"],
     "congruencexorsz": ["3", "6"],
     "absbudget": ["0", "1"],
+    "oraclerotate": ["0"],
+    "oraclepretrig": ["0", "1"],
+    "oracledump": [""],
     "scc": ["0"],
     "intree": ["0"],
     "transred": ["0"],
@@ -646,7 +651,8 @@ UNSIGNED_OPTIONS = ["seed", "confbtwsimp", "maxxorsize", "xorfindtout",
     "congruenceandsz", "congruencexorsz"]
 SIGNED_OPTIONS = ["restart", "stabilize", "reduce", "lucky", "sls", "rephase",
     "target", "nonstop", "schedsimp", "presimp", "occsimp", "varelim", "bva",
-    "distill", "sweep", "congruence", "scc", "intree", "transred", "xor"]
+    "distill", "sweep", "congruence", "scc", "intree", "transred", "xor",
+    "oraclerotate", "oraclepretrig"]
 BOOL_OPTIONS = ["autodisablegauss", "absbudget"]
 DOUBLE_OPTIONS = ["mult", "gaussusefulcutoff"]
 
@@ -961,7 +967,7 @@ class TestOptions(unittest.TestCase):
         self.assertEqual(set(names), set(EXPOSED_OPTIONS))
         self.assertEqual(set(names), set(UNSIGNED_OPTIONS + SIGNED_OPTIONS
             + BOOL_OPTIONS + DOUBLE_OPTIONS + ["branchstr", "schedule",
-            "preschedule", "polar"]))
+            "preschedule", "polar", "oracledump"]))
         for name in NOT_EXPOSED_OPTIONS:
             self.assertNotIn(name, names)
         self.assertIn("get_option_names", pycryptosat.get_option_names.__doc__)
@@ -1162,6 +1168,250 @@ class TestThreads(unittest.TestCase):
             Solver(threads=threads).solve()
 
 
+def read_cnf(fname):
+    clauses = []
+    with open(_MODULE_DIR + fname) as f:
+        for line in f:
+            lits = line.split()
+            if not lits or lits[0] in ("c", "p"):
+                continue
+            assert lits[-1] == "0"
+            clauses.append([int(lit) for lit in lits[:-1]])
+    return clauses
+
+
+class TestClauseBuffer(unittest.TestCase):
+    """add_clauses() with flat, zero-terminated buffers"""
+
+    def test_typecodes_match_list(self):
+        import random
+        for typecode in ("i", "l", "q"):
+            for seed in range(20):
+                with self.subTest(typecode=typecode, seed=seed):
+                    clauses = random_cnf(8, 30, random.Random(seed))
+                    flat = [lit for cl in clauses for lit in cl + [0]]
+                    solver = Solver()
+                    solver.add_clauses(array(typecode, flat))
+                    res, solution = solver.solve()
+                    self.assertEqual(res, brute_force_sat(8, clauses))
+                    if res:
+                        self.assertTrue(check_solution(clauses, solution))
+
+    def test_memoryview(self):
+        solver = Solver()
+        solver.add_clauses(memoryview(array("i", [1, 0, -1, 2, 0])))
+        self.assertEqual(solver.solve(), (True, (None, True, True)))
+
+    def test_empty(self):
+        solver = Solver()
+        solver.add_clauses(array("i"))
+        self.assertEqual(solver.nb_vars(), 0)
+        self.assertEqual(solver.solve(), (True, (None,)))
+
+    def test_repeated_zeros_are_not_empty_clauses(self):
+        solver = Solver()
+        solver.add_clauses(array("i", [0, 0, 1, 0, 0, -2, 0, 0]))
+        self.assertEqual(solver.solve(), (True, (None, True, False)))
+
+    def test_unterminated(self):
+        for typecode in ("i", "l", "q"):
+            with self.subTest(typecode=typecode):
+                solver = Solver()
+                self.assertRaises(ValueError, solver.add_clauses,
+                                  array(typecode, [1, 2, 0, 1, 2]))
+                self.assertEqual(solver.nb_vars(), 0)
+
+    def test_bad_formats(self):
+        for typecode in ("b", "h", "I", "Q", "f", "d"):
+            with self.subTest(typecode=typecode):
+                self.assertRaises(ValueError, Solver().add_clauses,
+                                  array(typecode, [1, 0]))
+        self.assertRaises(ValueError, Solver().add_clauses, b"\x01\x00")
+
+    def test_two_dimensional(self):
+        view = memoryview(array("i", [1, 0, 2, 0])).cast("B")
+        view = view.cast("i", shape=[2, 2])
+        self.assertRaises(ValueError, Solver().add_clauses, view)
+
+    def test_literal_out_of_range(self):
+        for lit in (2**31 - 1, -2**31 + 1):
+            with self.subTest(lit=lit):
+                self.assertRaises(ValueError, Solver().add_clauses,
+                                  array("q", [lit, 0]))
+
+
+class TestBadInput(unittest.TestCase):
+
+    def test_literal_out_of_range(self):
+        for lit in (2**31 - 1, -2**31 + 1):
+            with self.subTest(lit=lit):
+                solver = Solver()
+                solver.add_clause([1])
+                self.assertRaises(ValueError, solver.add_clause, [lit])
+                self.assertRaises(ValueError, solver.add_xor_clause,
+                                  [abs(lit)], True)
+                self.assertRaises(ValueError, solver.solve, [lit])
+                self.assertEqual(solver.solve(), (True, (None, True)))
+
+    def test_literal_does_not_fit_in_long(self):
+        for lit in (2**70, -2**70):
+            with self.subTest(lit=lit):
+                solver = Solver()
+                solver.add_clause([1])
+                self.assertRaises(OverflowError, solver.add_clause, [lit])
+                self.assertRaises(OverflowError, solver.solve, [lit])
+                self.assertEqual(solver.solve(), (True, (None, True)))
+
+    def test_exception_in_iterator_propagates(self):
+        class Boom(Exception):
+            pass
+
+        def lits():
+            yield 1
+            raise Boom
+
+        def clauses():
+            yield [1, 2]
+            raise Boom
+
+        solver = Solver()
+        self.assertRaises(Boom, solver.add_clause, lits())
+        self.assertRaises(Boom, solver.add_xor_clause, lits(), True)
+        self.assertRaises(Boom, solver.add_clauses, clauses())
+        self.assertRaises(Boom, solver.solve, lits())
+        self.assertEqual(solver.solve()[0], True)
+
+    def test_rejected_clause_is_not_added(self):
+        solver = Solver()
+        solver.add_clause([1, 2])
+        self.assertRaises(TypeError, solver.add_clause, [-1, "a"])
+        self.assertRaises(ValueError, solver.add_clause, [-2, 0])
+        self.assertEqual(solver.solve([1, 2]), (True, (None, True, True)))
+
+    def test_bad_assumptions(self):
+        solver = Solver()
+        solver.add_clause([1, 2])
+        self.assertRaises(TypeError, solver.solve, 1)
+        self.assertRaises(TypeError, solver.solve, ["1"])
+        self.assertRaises(ValueError, solver.solve, [0])
+        self.assertRaises(ValueError, solver.solve, [-3])
+        self.assertRaises(TypeError, solver.solve, nosucharg=1)
+
+    def test_xor_rhs_must_be_bool(self):
+        for rhs in (0, 1, None, "True"):
+            with self.subTest(rhs=rhs):
+                self.assertRaises(TypeError, Solver().add_xor_clause, [1], rhs)
+
+
+class TestXorForms(unittest.TestCase):
+
+    def test_empty_xor(self):
+        solver = Solver()
+        solver.add_xor_clause([], False)
+        self.assertEqual(solver.solve()[0], True)
+        solver.add_xor_clause([], True)
+        self.assertEqual(solver.solve(), (False, None))
+
+    def test_repeated_variables_cancel(self):
+        solver = Solver()
+        solver.add_xor_clause([1, 2, 1], True)
+        for lit in (1, -1):
+            res, solution = solver.solve([lit])
+            self.assertEqual(res, True)
+            self.assertIs(solution[2], True)
+        solver.add_xor_clause([1, 1], True)
+        self.assertEqual(solver.solve(), (False, None))
+
+    def test_keywords_and_iterables(self):
+        solver = Solver()
+        solver.add_clause(clause=(1,))
+        solver.add_clauses(clauses=iter([{-2}]))
+        solver.add_xor_clause(xor_clause=range(1, 4), rhs=True)
+        self.assertEqual(solver.solve(), (True, (None, True, False, False)))
+
+
+class TestLimits(unittest.TestCase):
+
+    def test_constructor_confl_limit(self):
+        solver = Solver(confl_limit=0)
+        solver.add_clauses(pigeonhole(7))
+        self.assertEqual(solver.solve(), (None, None))
+        self.assertIsNone(solver.is_satisfiable())
+        self.assertEqual(solver.solve(confl_limit=10**9), (False, None))
+
+    def test_constructor_limit_back_after_override(self):
+        solver = Solver(confl_limit=0)
+        solver.add_clauses(read_cnf("f400-r425-x000.cnf"))
+        self.assertEqual(solver.solve(confl_limit=100), (None, None))
+        self.assertEqual(solver.solve(), (None, None))
+
+    def test_constructor_limit_applies_to_every_is_satisfiable(self):
+        solver = Solver(confl_limit=10, options={"schedsimp": "0"})
+        solver.add_clauses(read_cnf("f400-r425-x000.cnf"))
+        for _ in range(5):
+            self.assertIsNone(solver.is_satisfiable())
+
+    def test_is_satisfiable_none_refcount(self):
+        # no simplification, else repeated calls end up solving it
+        solver = Solver(confl_limit=0, options={"schedsimp": "0"})
+        solver.add_clauses(read_cnf("f400-r425-x000.cnf"))
+        before = sys.getrefcount(None)
+        for _ in range(200):
+            self.assertIsNone(solver.is_satisfiable())
+        self.assertGreater(sys.getrefcount(None), before - 100)
+
+    @unittest.skipIf(sys.platform == "win32", "needs POSIX signals")
+    def test_sigint_interrupts_solve(self):
+        solver = Solver()
+        solver.add_clauses(read_cnf("f400-r425-x000.cnf"))
+        handler = signal.getsignal(signal.SIGINT)
+        timer = threading.Timer(1, os.kill, (os.getpid(), signal.SIGINT))
+        timer.start()
+        try:
+            self.assertEqual(solver.solve(), (None, None))
+        finally:
+            timer.cancel()
+        self.assertIs(signal.getsignal(signal.SIGINT), handler)
+
+
+class TestSolverObjects(unittest.TestCase):
+
+    def test_solvers_are_independent(self):
+        a, b = Solver(), Solver()
+        a.add_clause([1])
+        b.add_clauses([[-1], [-2]])
+        self.assertEqual(a.solve(), (True, (None, True)))
+        self.assertEqual(b.solve(), (True, (None, False, False)))
+        a.add_clause([-1])
+        self.assertEqual(a.solve(), (False, None))
+        self.assertEqual(b.solve(), (True, (None, False, False)))
+
+    def test_subclass(self):
+        class CountingSolver(Solver):
+            def __init__(self, **kwargs):
+                super().__init__(**kwargs)
+                self.added = 0
+
+            def add_clause(self, clause):
+                self.added += 1
+                super().add_clause(clause)
+
+        solver = CountingSolver(threads=2)
+        solver.add_clause([1])
+        solver.add_clause([-1, 2])
+        self.assertEqual(solver.added, 2)
+        self.assertEqual(solver.solve(), (True, (None, True, True)))
+
+    def test_unsat_is_permanent(self):
+        solver = Solver()
+        solver.add_clauses(clauses2)
+        self.assertEqual(solver.solve(), (False, None))
+        solver.add_clause([3, 4])
+        self.assertEqual(solver.solve(), (False, None))
+        self.assertEqual(solver.solve([3]), (False, None))
+        self.assertEqual(solver.get_conflict(), [])
+
+
 def run():
     print("sys.prefix: %s" % sys.prefix)
     print("sys.version: %s" % sys.version)
@@ -1170,12 +1420,7 @@ def run():
     except AttributeError:
         pass
     loader = unittest.TestLoader()
-    suite = unittest.TestSuite()
-    for cls in (TestXor, InitTester, TestSolve, TestNbVars, TestIsSatisfiable,
-                TestIncremental, TestSolveArgs, TestVersion, TestXorMixed,
-                TestGetConflict, TestEdgeCases, TestSolveTimeLimit,
-                TestOptions, TestThreads):
-        suite.addTests(loader.loadTestsFromTestCase(cls))
+    suite = loader.loadTestsFromModule(sys.modules[__name__])
 
     runner = unittest.TextTestRunner(verbosity=2)
     result = runner.run(suite)

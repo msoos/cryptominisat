@@ -7,6 +7,60 @@ on:
     branches: [ "*" ]
 
 jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            shared_libs: OFF
+          - os: ubuntu-24.04-arm
+            shared_libs: OFF
+          # utils/minisat passes GNU ld flags when building statically
+          - os: macos-15
+            shared_libs: ON
+
+    steps:
+    - name: Install dependencies for Linux
+      if: contains(matrix.os, 'ubuntu')
+      run: sudo apt-get update && sudo apt-get install -yq libgmp-dev zlib1g-dev
+
+    - name: Install gmp for Mac
+      if: contains(matrix.os, 'macos')
+      run: brew install gmp
+
+    - uses: actions/checkout@v4
+      with:
+        submodules: 'true'
+
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.13'
+
+    - name: Install lit
+      run: python -m pip install lit
+
+    - name: Set up ccache
+      uses: hendrikmuhs/ccache-action@v1
+      with:
+        key: test-${{ matrix.os }}
+
+    - name: Build
+      run: |
+        cmake \
+        -DENABLE_TESTING=ON \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DIPASIR=ON \
+        -DBUILD_SHARED_LIBS=${{ matrix.shared_libs }} \
+        -DSTATIC_BINARY=OFF \
+        -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+        -S . -B build
+        cmake --build build --parallel
+
+    - name: Test
+      run: ctest --test-dir build --output-on-failure --no-tests=error --parallel 4
+
   build:
     runs-on: ${{ matrix.os }}
 
@@ -137,10 +191,6 @@ jobs:
         echo "Running: $EXE --help"
         $EXE --help
         echo $?
-
-    - name: Test
-      if: "!contains(matrix.os, 'windows')"
-      run: ctest -C ${{matrix.build_type}} --verbose
 
     - name: Upload Artifact - Linux
       if: contains(matrix.os, 'ubuntu') && matrix.shared_libs == 'OFF' && !contains(matrix.os, 'arm') && matrix.nocadical == 'OFF'
