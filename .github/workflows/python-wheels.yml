@@ -44,6 +44,12 @@ jobs:
             mingw-w64-x86_64-pkgconf
             mingw-w64-x86_64-ccache
 
+      - name: Pin GMP 6.3.0-2 (Windows)
+        # 6.3.0-3's headers make static links fail: undefined __imp___gmpz_*
+        if: contains(matrix.os, 'windows')
+        shell: msys2 {0}
+        run: pacman -U --noconfirm https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-gmp-6.3.0-2-any.pkg.tar.zst
+
       - name: Put MSYS2 MinGW toolchain on PATH (Windows)
         if: contains(matrix.os, 'windows')
         shell: pwsh
