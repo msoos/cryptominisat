@@ -282,6 +282,7 @@ option(ENABLE_TESTING "Enable testing" OFF)
 if(NOT WIN32)
     if(NOT ENABLE_TESTING AND ${CMAKE_SYSTEM_NAME} MATCHES "Linux")
         add_cxx_flag_if_supported("-fvisibility=hidden")
+        add_c_flag_if_supported("-fvisibility=hidden")
     endif()
 
     add_cxx_flag_if_supported("-msse4.2")
