@@ -37,7 +37,7 @@ const char* CMSat::get_version_tag()
 const char* CMSat::get_compilation_env()
 {
     static const char compilation_env[] =
-    "CMAKE_CXX_COMPILER = @CMAKE_CXX_COMPILER@ | "
+    "COMPILER = @CMAKE_CXX_COMPILER_ID@ @CMAKE_CXX_COMPILER_VERSION@ | "
     "CMAKE_CXX_FLAGS = @CMAKE_CXX_FLAGS@ | "
     "COMPILE_DEFINES = @COMPILE_DEFINES@ | "
     "BUILD_SHARED_LIBS = @BUILD_SHARED_LIBS@ | "
@@ -49,9 +49,6 @@ const char* CMSat::get_compilation_env()
     "ENABLE_TESTING = @ENABLE_TESTING@ | "
     "SLOW_DEBUG = @SLOW_DEBUG@ | "
     "ENABLE_ASSERTIONS = @ENABLE_ASSERTIONS@ | "
-    "PYTHON_EXECUTABLE = @PYTHON_EXECUTABLE@ | "
-    "PYTHON_LIBRARY = @PYTHON_LIBRARY@ | "
-    "PYTHON_INCLUDE_DIRS = @PYTHON_INCLUDE_DIRS@ | "
     "MY_TARGETS = @MY_TARGETS@ | "
     "LARGEMEM = @LARGEMEM@ | "
     "LIMITMEM = @LIMITMEM@ | "
