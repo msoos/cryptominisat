@@ -1,0 +1,50 @@
+#ifndef _cms_kitten_prefix_h_INCLUDED
+#define _cms_kitten_prefix_h_INCLUDED
+
+// CaDiCaL and Kissat export the same C symbols, so every non-static kitten
+// function gets a prefix.
+
+#define citten_clause_with_id cms_citten_clause_with_id
+#define citten_clause_with_id_and_equivalence cms_citten_clause_with_id_and_equivalence
+#define citten_clause_with_id_and_exception cms_citten_clause_with_id_and_exception
+#define completely_backtrack_to_root_level cms_completely_backtrack_to_root_level
+#define kitten_add_prime_implicant cms_kitten_add_prime_implicant
+#define kitten_assume cms_kitten_assume
+#define kitten_assume_signed cms_kitten_assume_signed
+#define kitten_binary cms_kitten_binary
+#define kitten_clause cms_kitten_clause
+#define kitten_clause_with_id_and_exception cms_kitten_clause_with_id_and_exception
+#define kitten_clear cms_kitten_clear
+#define kitten_compute_clausal_core cms_kitten_compute_clausal_core
+#define kitten_compute_prime_implicant cms_kitten_compute_prime_implicant
+#define kitten_current_ticks cms_kitten_current_ticks
+#define kitten_failed cms_kitten_failed
+#define kitten_fixed cms_kitten_fixed
+#define kitten_fixed_signed cms_kitten_fixed_signed
+#define kitten_flip_and_implicant_for_signed_literal cms_kitten_flip_and_implicant_for_signed_literal
+#define kitten_flip_literal cms_kitten_flip_literal
+#define kitten_flip_phases cms_kitten_flip_phases
+#define kitten_flip_signed_literal cms_kitten_flip_signed_literal
+#define kitten_init cms_kitten_init
+#define kitten_no_terminator cms_kitten_no_terminator
+#define kitten_no_ticks_limit cms_kitten_no_ticks_limit
+#define kitten_randomize_phases cms_kitten_randomize_phases
+#define kitten_release cms_kitten_release
+#define kitten_set_logging cms_kitten_set_logging
+#define kitten_set_terminator cms_kitten_set_terminator
+#define kitten_set_ticks_limit cms_kitten_set_ticks_limit
+#define kitten_shrink_to_clausal_core cms_kitten_shrink_to_clausal_core
+#define kitten_shuffle_clauses cms_kitten_shuffle_clauses
+#define kitten_signed_value cms_kitten_signed_value
+#define kitten_solve cms_kitten_solve
+#define kitten_status cms_kitten_status
+#define kitten_trace_core cms_kitten_trace_core
+#define kitten_track_antecedents cms_kitten_track_antecedents
+#define kitten_traverse_core_clauses cms_kitten_traverse_core_clauses
+#define kitten_traverse_core_clauses_with_id cms_kitten_traverse_core_clauses_with_id
+#define kitten_traverse_core_ids cms_kitten_traverse_core_ids
+#define kitten_unit cms_kitten_unit
+#define kitten_value cms_kitten_value
+#define new_learned_klause cms_new_learned_klause
+
+#endif
