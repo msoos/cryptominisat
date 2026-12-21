@@ -280,6 +280,12 @@ if(IPASIR)
         PRIVATE ${CRYPTOMINISAT_COMMON_PRIVATE_INCLUDES}
         PUBLIC ${CRYPTOMINISAT_COMMON_PUBLIC_INCLUDES}
     )
+    if(ENABLE_TESTING)
+        target_include_directories(ipasircryptominisat5 PRIVATE
+            ${gtest_SOURCE_DIR}/include
+            ${gtest_SOURCE_DIR}
+        )
+    endif()
     target_link_libraries(ipasircryptominisat5
         PRIVATE
             Threads::Threads

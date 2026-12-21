@@ -235,9 +235,6 @@ int main(int argc, char* argv[]) {
         .default_value(20)
         .scan<'i', int>();
 
-    program.add_argument("--cache-cutoff")
-        .help("Solution-cache lookup cadence")
-        .default_value(1000).scan<'i', int>();
     program.add_argument("--db-clean-interval")
         .help("Conflicts between learned-clause DB cleans")
         .default_value(20000).scan<'i', int>();
@@ -387,7 +384,6 @@ int main(int argc, char* argv[]) {
         sspp::oracle::Oracle oracle(aug_vars, aug_clauses);
         if (verb >= 2) oracle.SetVerbosity(1);
         oracle.SetStrictMode(true);
-        oracle.SetCacheCutoff(program.get<int>("--cache-cutoff"));
         oracle.SetDbCleanInterval(program.get<int>("--db-clean-interval"));
         oracle.SetTier1MaxGlue(program.get<int>("--tier1-max-glue"));
         oracle.SetTier2MaxGlue(program.get<int>("--tier2-max-glue"));
@@ -589,18 +585,15 @@ int main(int argc, char* argv[]) {
 
     // Apply cutoffs from the command line. Fuzzing harnesses (e.g. fuzz_oracle.py)
     // are expected to vary these across runs to exercise extreme regimes.
-    int cf_cache    = program.get<int>("--cache-cutoff");
     int cf_db_clean = program.get<int>("--db-clean-interval");
     int cf_t1       = program.get<int>("--tier1-max-glue");
     int cf_t2       = program.get<int>("--tier2-max-glue");
     int cf_restart  = program.get<int>("--restart-factor");
-    oracle.SetCacheCutoff(cf_cache);
     oracle.SetDbCleanInterval(cf_db_clean);
     oracle.SetTier1MaxGlue(cf_t1);
     oracle.SetTier2MaxGlue(cf_t2);
     oracle.SetRestartFactor(cf_restart);
-    if (verb >= 1) cout << "c Cutoffs: cache=" << cf_cache
-                        << " db_clean=" << cf_db_clean
+    if (verb >= 1) cout << "c Cutoffs: db_clean=" << cf_db_clean
                         << " tier1<=" << cf_t1 << " tier2<=" << cf_t2
                         << " restart_factor=" << cf_restart << endl;
 
@@ -654,23 +647,11 @@ int main(int argc, char* argv[]) {
         // Build assumptions with random polarity
         vector<Lit> oracle_assumps;
         vector<int> dimacs_assumps;
-        std::set<int> used_vars;
         for (int i = 0; i < num_assumps; i++) {
             int var = shuffled[i];
-            used_vars.insert(var);
             bool positive = std::uniform_int_distribution<int>(0, 1)(rng);
             oracle_assumps.push_back(positive ? PosLit(var) : NegLit(var));
             dimacs_assumps.push_back(positive ? var : -var);
-        }
-
-        // 50% of the time, include the cache lookup variable to exercise
-        // the indexed cache lookup path
-        int clv = oracle.GetCacheLookupVar();
-        if (clv != 0 && used_vars.count(clv) == 0
-                && std::uniform_int_distribution<int>(0, 1)(rng) == 0) {
-            bool positive = std::uniform_int_distribution<int>(0, 1)(rng);
-            oracle_assumps.push_back(positive ? PosLit(clv) : NegLit(clv));
-            dimacs_assumps.push_back(positive ? clv : -clv);
         }
 
         // Pick a random max_mems limit: sometimes very tight, sometimes generous

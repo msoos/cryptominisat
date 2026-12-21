@@ -309,13 +309,12 @@ static int _add_clauses_from_array(Solver *self, const size_t array_length, cons
         PyErr_SetString(PyExc_ValueError, "last clause not terminated by zero");
         return 0;
     }
-    size_t k = 0;
-    long val = 0;
     std::vector<Lit>& lits = self->tmp_cl_lits;
-    for (val = (long) array[k]; k < array_length; val = (long) array[++k]) {
+    for (size_t k = 0; k < array_length; k++) {
         lits.clear();
         long int max_var = 0;
-        for (; k < array_length && val != 0; val = (long) array[++k]) {
+        for (; array[k] != 0; k++) {
+            const long val = (long) array[k];
             long var;
             bool sign;
             if (val > std::numeric_limits<int>::max()/2
@@ -693,6 +692,10 @@ Return satisfiability of the system.\n\
 
 static PyObject* is_satisfiable(Solver *self)
 {
+    // the solver drops its limits after every solve
+    self->cmsat->set_max_time(self->time_limit);
+    self->cmsat->set_max_confl(self->confl_limit);
+
     lbool res;
     Py_BEGIN_ALLOW_THREADS      /* release GIL */
     res = self->cmsat->solve();
@@ -705,7 +708,7 @@ static PyObject* is_satisfiable(Solver *self)
         Py_INCREF(Py_False);
         return Py_False;
     } else if (res == l_Undef) {
-        return Py_None;
+        Py_RETURN_NONE;
     } else {
         // res can only be l_False, l_True, l_Undef
         assert((res == l_False) || (res == l_True) || (res == l_Undef));

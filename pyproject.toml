@@ -4,7 +4,7 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "pycryptosat"
-version = "5.18.1"
+version = "5.19.0"
 description = "Bindings to CryptoMiniSat, an advanced SAT solver"
 keywords = ["sat", "cryptography"]
 license = { file = "LICENSE.txt" }
@@ -41,6 +41,7 @@ cmake.args = [
 ]
 wheel.packages = []          # pure-Python packages to include (none; extension only)
 install.components = ["python"]  # only install the pycryptosat.so, not the full CMS install
+sdist.exclude = ["/.*", "/scripts", "/tests", "/utils", "/documents", "/html", "/flake.*", "/CLAUDE.md", "/todo-*"]
 
 [tool.cibuildwheel]
 build = "cp39-* cp310-* cp311-* cp312-* cp313-*"

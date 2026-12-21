@@ -1746,6 +1746,10 @@ lbool Solver::execute_inprocess_strategy(
         } else if (token == "oracle-vivif") {
             bool backbone_found = false;
             if (nVars() > 10) oracle_vivif(0, backbone_found);
+        } else if (token == "oracle-vivif-skipbins") {
+            // the oracle-vivif step of oracle-vivif-sparsify
+            bool backbone_found = true;
+            if (nVars() > 10) oracle_vivif(0, backbone_found);
         } else if (token == "oracle-vivif-fast") {
             bool backbone_found = true;
             if (nVars() > 10) oracle_vivif(1, backbone_found);

@@ -329,6 +329,12 @@ void Main::add_supported_options() {
     program.add_argument("--dumpresult")
         .action([&](const auto& a) {result_fname = a;})
         .help("Write solution(s) to this file");
+    program.add_argument("--oraclerun")
+        .action([&](const auto& a) {oracle_run = a;})
+        .help("Instead of solving, run only these schedule tokens (e.g. oracle-sparsify) once, as in a --oracledump file's replay line");
+    program.add_argument("--oracleout")
+        .action([&](const auto& a) {oracle_out = a;})
+        .help("With --oraclerun: write the resulting irredundant CNF to this file, in the input's variables");
     for_each_conf_opt(conf, [&](const ConfOpt& o, auto& var) {
         if (o.short_name) opt(o.short_name, o.name, var, o.help);
         else opt(o.name, var, o.help);
@@ -542,6 +548,7 @@ int Main::solve()
     //solver->log_to_file("mydump.cnf");
     parseInAllFiles(solver);
     readInAssumptions();
+    if (!oracle_run.empty()) return run_oracle_only();
 
     lbool ret = multi_solutions();
     if (ret == l_Undef && conf.verbosity) {
@@ -572,6 +579,31 @@ int Main::solve()
     }
 
     return correctReturnValue(ret);
+}
+
+int Main::run_oracle_only()
+{
+    const double start = cpu_time();
+    const lbool ret = solver->simplify(nullptr, &oracle_run);
+    cout << "c [oraclerun] " << oracle_run << " ret: " << ret << " T: " << (cpu_time() - start) << endl;
+    if (oracle_out.empty()) return 0;
+
+    std::ofstream f(oracle_out);
+    if (ret == l_False) {
+        f << "p cnf " << solver->nVars() << " 1\n0\n";
+        return 0;
+    }
+    vector<vector<Lit>> cls;
+    vector<Lit> lits; bool is_xor; bool rhs;
+    solver->start_getting_constraints(false);
+    while (solver->get_next_constraint(lits, is_xor, rhs)) {
+        if (is_xor) throw std::runtime_error("--oracleout: XOR constraints are not supported");
+        cls.push_back(lits);
+    }
+    solver->end_getting_constraints();
+    f << "p cnf " << solver->nVars() << " " << cls.size() << "\n";
+    for (const auto& cl: cls) f << cl << " 0\n";
+    return 0;
 }
 
 lbool Main::multi_solutions()

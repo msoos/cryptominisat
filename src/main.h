@@ -90,6 +90,7 @@ class Main: public MainCommon
         void printVersionInfo();
         int correctReturnValue(const lbool ret) const;
         lbool multi_solutions();
+        int run_oracle_only();
         void ban_found_solution();
 
         //Config
@@ -111,6 +112,8 @@ class Main: public MainCommon
         int xlrup_mode = 1;
         bool fileNamePresent;
         string result_fname;
+        string oracle_run; // schedule token(s) to run instead of solving
+        string oracle_out;
         string input_file;
         std::ofstream* resultfile = nullptr;
 

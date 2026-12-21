@@ -32,6 +32,12 @@ jobs:
           mingw-w64-x86_64-gmp
           mingw-w64-x86_64-zlib
 
+    - name: Pin GMP 6.3.0-2 (Windows)
+      # 6.3.0-3's headers make static links fail: undefined __imp___gmpz_*
+      if: contains(matrix.os, 'windows')
+      shell: msys2 {0}
+      run: pacman -U --noconfirm https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-gmp-6.3.0-2-any.pkg.tar.zst
+
     - name: Install dependencies for Linux
       if: contains(matrix.os, 'ubuntu')
       run: sudo apt-get update && sudo apt-get install -yq help2man libgmp-dev
