@@ -235,7 +235,7 @@ bool DimacsParser<C, S>::parseWeight(C& in) {
     if (in.parseInt(slit, lineNum)) {
         if (slit == 0) {
             cerr << "ERROR: Cannot define weight of literal 0!" << endl;
-            exit(-1);
+            return false;
         }
         std::string str = in.getRemain();
         if (!weight->parse(str, lineNum)) return false;
@@ -247,7 +247,7 @@ bool DimacsParser<C, S>::parseWeight(C& in) {
         return true;
     } else {
         cerr << "ERROR: weight is incorrect on line " << lineNum << endl;
-        exit(-1);
+        return false;
     }
     return true;
 }
@@ -265,9 +265,9 @@ bool DimacsParser<C, S>::parse_header(C& in)
             int vars2 = 0;
             int cls2 = 0;
             if (!in.parseInt(vars2, lineNum) || !in.parseInt(cls2, lineNum)) return false;
-            if (vars2 + offset_vars == num_header_vars && cls2 == num_header_cls) return true;
-            std::cerr << "ERROR: CNF header ('p cnf vars cls') found twice in file with different values! Exiting." << endl;
-            exit(-1);
+            if (vars2 + (int)offset_vars == num_header_vars && cls2 == num_header_cls) return true;
+            std::cerr << "ERROR: CNF header ('p cnf vars cls') found twice in file with different values!" << endl;
+            return false;
         }
         header_found = true;
 
@@ -477,15 +477,15 @@ bool DimacsParser<C, S>::parseComments(C& in, const std::string& str)
         in.parseString(str2);
         if (str2 == "weight") {
             if (ind_vars_set) {
-                cout << "ERROR: 'ind' and weights cannot be used together, you have to set independent support via 'c p show' " << endl;
-                exit(-1);
+                cerr << "ERROR: 'ind' and weights cannot be used together, you have to set independent support via 'c p show' " << endl;
+                return false;
             }
             solver->set_weighted(true);
             if (!parseWeight(in)) return false;
         } else if (str2 == "show") {
             if (ind_vars_set) {
-                cout << "ERROR: 'c ind' and 'c p show' cannot be used together" << endl;
-                exit(-1);
+                cerr << "ERROR: 'c ind' and 'c p show' cannot be used together" << endl;
+                return false;
             }
             in.skipWhitespace();
             vector<uint32_t> sampl_vars;
@@ -493,8 +493,8 @@ bool DimacsParser<C, S>::parseComments(C& in, const std::string& str)
             solver->set_sampl_vars(sampl_vars);
         } else if (str2 == "optshow") {
             if (ind_vars_set) {
-                cout << "ERROR: 'c ind' and 'c p optshow' cannot be used together" << endl;
-                exit(-1);
+                cerr << "ERROR: 'c ind' and 'c p optshow' cannot be used together" << endl;
+                return false;
             }
             in.skipWhitespace();
             vector<uint32_t> opt_sampl_vars;
@@ -514,7 +514,7 @@ bool DimacsParser<C, S>::parseComments(C& in, const std::string& str)
                 solver->set_no_touch_vars(no_touch_vars);
         } else {
             cerr << "ERROR, 'c p' followed by unknown text: '" << str2 << "'" << endl;
-            exit(-1);
+            return false;
         }
     } else {
         if (verbosity >= 30) {
@@ -676,8 +676,8 @@ bool DimacsParser<C, S>::parse_DIMACS_main(C& in)
                 return false;
             }
             #else
-            cerr << "ERROR: BNN encounered but not enabled in parsing. Exiting." << endl;
-            exit(-1);
+            cerr << "ERROR: BNN encountered but not enabled in parsing." << endl;
+            return false;
             #endif
             break;
         case '\n':

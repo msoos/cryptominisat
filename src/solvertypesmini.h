@@ -422,7 +422,7 @@ public:
         char c = str[at];
         if (c < '0' || c > '9') {
             std::cerr
-            << "PARSE ERROR! Unexpected char (dec: '" << c << ")"
+            << "PARSE ERROR! Unexpected " << (c ? std::string("char '") + c + "'" : "end of line")
             << " At line " << line_num
             << " we expected a number"
             << std::endl;

@@ -25,6 +25,12 @@ c RUN: printf 'p cnf 2 2\n1 2 0\n1 2\n' > %t.open
 c RUN: not %solver --verb=0 %t.open >> %t.log 2>&1
 c CHECK: ^ERROR! After last element on the line must be 0$
 c CHECK-NEXT: ^--> At line 3$
+c RUN: printf 'p cnf 2 1\nc p nonsense 1 0\n1 2 0\n' > %t.unknown
+c RUN: not %solver --verb=0 %t.unknown >> %t.log 2>&1
+c CHECK: ^ERROR, 'c p' followed by unknown text: 'nonsense'$
+c RUN: printf 'p cnf 2 1\nc ind 1 0\nc p show 2 0\n1 2 0\n' > %t.both
+c RUN: not %solver --verb=0 %t.both >> %t.log 2>&1
+c CHECK: ^ERROR: 'c ind' and 'c p show' cannot be used together$
 c A .cnf with Windows line ends, an empty line and a '+' is fine:
 c RUN: printf 'p cnf 2 2\r\n\r\n1 +2 0\r\n-1 0\r\n' > %t.good
 c RUN: %solver --verb=0 %t.good >> %t.log 2>&1
