@@ -24,6 +24,7 @@ OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWA
 #include <iostream>
 #include <iomanip>
 #include <limits>
+#include <sstream>
 #include <string>
 #include <memory>
 #include <cmath>
@@ -110,6 +111,15 @@ public:
         assureLookahead();
     }
 
+    static std::string describe(const int c) {
+        if (c == EOF) return "end of file";
+        if (c == '\n' || c == '\r') return "end of line";
+        if (c > ' ' && c < 127) return std::string("char '") + (char)c + "'";
+        std::ostringstream o;
+        o << "char 0x" << std::hex << std::setw(2) << std::setfill('0') << (c & 0xff);
+        return o.str();
+    }
+
     void skipWhitespace() {
         char c = value();
         while (c == '\t' || c == '\r' || c == ' ') {
@@ -147,14 +157,8 @@ public:
             }
             if (value() != '\r') {
                 std::cerr
-                << "PARSE ERROR! Unexpected char (hex: " << std::hex
-                << std::setw(2)
-                << std::setfill('0')
-                << "0x" << value()
-                << std::setfill(' ')
-                << std::dec
-                << ")"
-                << " At line " << lineNum+1
+                << "PARSE ERROR! Unexpected " << describe(value())
+                << " At line " << lineNum
                 << " we expected an end of line character (\\n or \\r + \\n)"
                 << std::endl;
                 return false;
@@ -180,7 +184,7 @@ public:
         char c = value();
         if (c < '0' || c > '9') {
             std::cerr
-            << "PARSE ERROR! Unexpected char (dec: '" << c << ")"
+            << "PARSE ERROR! Unexpected " << describe(value())
             << " At line " << lineNum
             << " we expected a number"
             << std::endl;
@@ -192,7 +196,7 @@ public:
             T val2 = val*10 + (c - '0');
             if (val2 < val) {
                 std::cerr << "PARSE ERROR! At line " << lineNum
-                << " the variable number is to high"
+                << " the variable number is too high"
                 << std::endl;
                 return false;
             }

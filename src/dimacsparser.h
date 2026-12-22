@@ -299,15 +299,8 @@ bool DimacsParser<C, S>::parse_header(C& in)
             solver->reserve_input_clause_ids(num_header_cls);
     } else {
         std::cerr
-        << "PARSE ERROR! Unexpected char (hex: " << std::hex
-        << std::setw(2)
-        << std::setfill('0')
-        << "0x" << *in
-        << std::setfill(' ')
-        << std::dec
-        << ")"
-        << " At line " << lineNum
-        << "' in the header"
+        << "PARSE ERROR! Unexpected '" << str << "' At line " << lineNum
+        << " we expected 'cnf' in the header"
         << please_read_dimacs
         << endl;
         return false;

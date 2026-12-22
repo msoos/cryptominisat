@@ -1,0 +1,34 @@
+c What the DIMACS parser says about wrong files: the line, and what is wrong there.
+c RUN: rm -f %t.log
+c RUN: printf 'c hi\n\np cnf 3 2\n1 2 0\n1 -2 0 3\n' > %t.late
+c RUN: not %solver --verb=0 %t.late >> %t.log 2>&1
+c CHECK: ^PARSE ERROR! Unexpected char '3' At line 5 we expected an end of line
+c RUN: printf 'p cnf 3 2\n1 2 0 -1 3 0\n' > %t.minus
+c RUN: not %solver --verb=0 %t.minus >> %t.log 2>&1
+c CHECK: ^PARSE ERROR! Unexpected char '-' At line 2 we expected an end of line
+c RUN: printf 'p cnf 2 1\n1 x 0\n' > %t.word
+c RUN: not %solver --verb=0 %t.word >> %t.log 2>&1
+c CHECK: ^PARSE ERROR! Unexpected char 'x' At line 2 we expected a number$
+c RUN: printf 'p cnf 2 1\n1 \001 0\n' > %t.control
+c RUN: not %solver --verb=0 %t.control >> %t.log 2>&1
+c CHECK: ^PARSE ERROR! Unexpected char 0x01 At line 2 we expected a number$
+c RUN: printf 'p cnf 3 1\nc p show 1\n1 2 0\n' > %t.show
+c RUN: not %solver --verb=0 %t.show >> %t.log 2>&1
+c CHECK: ^PARSE ERROR! Unexpected end of line At line 2 we expected a number$
+c RUN: printf 'p cnf 2 1\n1 2 0\n1 -' > %t.eof
+c RUN: not %solver --verb=0 %t.eof >> %t.log 2>&1
+c CHECK: ^PARSE ERROR! Unexpected end of file At line 3 we expected a number$
+c RUN: printf 'c hi\np cn 2 1\n1 2 0\n' > %t.header
+c RUN: not %solver --verb=0 %t.header >> %t.log 2>&1
+c CHECK: ^PARSE ERROR! Unexpected 'cn' At line 2 we expected 'cnf' in the header
+c RUN: printf 'p cnf 2 2\n1 2 0\n1 2\n' > %t.open
+c RUN: not %solver --verb=0 %t.open >> %t.log 2>&1
+c CHECK: ^ERROR! After last element on the line must be 0$
+c CHECK-NEXT: ^--> At line 3$
+c A .cnf with Windows line ends, an empty line and a '+' is fine:
+c RUN: printf 'p cnf 2 2\r\n\r\n1 +2 0\r\n-1 0\r\n' > %t.good
+c RUN: %solver --verb=0 %t.good >> %t.log 2>&1
+c CHECK: ^v -1 2 0$
+c RUN: %OutputCheck %s < %t.log
+p cnf 1 1
+1 0
