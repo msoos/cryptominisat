@@ -242,6 +242,56 @@ TEST(del_reasons, oracle_lemmas)
 }
 
 //A redundant binary that subsumes an irredundant one has to become irredundant
+//Read from the front: what cadiback finds follows from the IDs it has, and those from theirs
+TEST(del_reasons, backbone)
+{
+    std::mt19937 rnd(1);
+    int units = 0, lemmas = 0;
+    for (int i = 0; i < 100; i++) {
+        const int nvars = 60 + rnd() % 60;
+        vector<bool> sol(nvars+1);
+        for (int v = 1; v <= nvars; v++) sol[v] = rnd() % 2;
+        vector<Cl> cls;
+        while (cls.size() < nvars*4.6) {
+            std::set<int> vars;
+            while (vars.size() < 3) vars.insert(1 + rnd() % nvars);
+            Cl c;
+            for (const int v: vars) c.push_back(rnd() % 2 ? v : -v);
+            if (std::any_of(c.begin(), c.end(), [&](const int l) { return sol[std::abs(l)] == (l > 0); })) cls.push_back(c);
+        }
+        const auto simp = simplify(cls, nvars, true, "backbone");
+        ASSERT_TRUE(simp.ok);
+
+        std::map<int, Cl> all;
+        for (const auto& c: cls) all.emplace(all.size()+1, c);
+        std::istringstream in(simp.log);
+        string line;
+        while (std::getline(in, line)) {
+            std::istringstream s(line);
+            string first, second;
+            s >> first;
+            if (first == "x" || first == "o" || first == "i") continue;
+            const bool lemma = first == "l";
+            if (lemma) s >> first;
+            Cl c;
+            vector<Cl> from;
+            s >> second;
+            if (string("dwre").find(second) != string::npos) continue;
+            for (int l = std::stoi(second); l != 0; s >> l) c.push_back(l);
+            for (int h; s >> h && h != 0;) {
+                ASSERT_TRUE(all.count(h)) << line;
+                from.push_back(all.at(h));
+            }
+            ASSERT_TRUE(follows(from, c)) << line;
+            all[std::stoi(first)] = c;
+            lemmas += lemma;
+            units += !lemma && c.size() == 1;
+        }
+    }
+    EXPECT_GT(lemmas, 1000);
+    EXPECT_GT(units, 500);
+}
+
 TEST(del_reasons, redundant_bin_subsumes_irred_bin)
 {
     const vector<Cl> cls = {{6, 10, 4}, {14, -7}, {-7, 10, 6}, {-33, -28, 30, -45}, {8, -10, 7}, {-44, -52, 47, 49, 45},

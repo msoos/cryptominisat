@@ -475,7 +475,7 @@ else()
         else()
             FetchContent_Declare(cadiback
                 GIT_REPOSITORY https://github.com/meelgroup/cadiback
-                GIT_TAG        main
+                GIT_TAG        develop-certify
                 GIT_SHALLOW    TRUE)
             FetchContent_MakeAvailable(cadiback)
             message(STATUS "CaDiBaCk: fetched from GitHub")

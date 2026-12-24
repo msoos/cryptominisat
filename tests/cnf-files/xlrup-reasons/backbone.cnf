@@ -1,0 +1,14 @@
+c CaDiCaL shows that 1 is in the backbone (6). Not in the normal XLRUP, which has no lemmas
+c RUN: %solver --verb 0 --presimp 1 --preschedule "backbone" --xlrup 3 %s %t
+c RUN: %solver --verb 0 --presimp 1 --preschedule "backbone" --xlrup 1 %s %t2
+c RUN: grep -c "^l" %t2 >> %t || true
+c RUN: cat %t | %OutputCheck %s
+p cnf 5 5
+1 2 0
+1 -2 3 0
+1 -3 0
+-1 4 5 0
+-4 5 2 0
+c CHECK: ^l 6 1 0 1 3 2 0$
+c CHECK: ^8 1 0 6 0$
+c CHECK: ^0$
