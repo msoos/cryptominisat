@@ -4918,65 +4918,80 @@ end:
     return true; //eliminated!
 }
 
-void OccSimplifier::add_pos_lits_to_dummy_and_seen(
+//The hot loops of BVE. They write through local pointers: re-reading dummy's right after
+//writing seen is mispredicted on some CPUs, depending on code address
+uint32_t OccSimplifier::add_pos_lits_to_resolvent_and_seen(
     const Watched& ps
-    , const Lit& pos_lit
+    , const Lit pos_lit
 ) {
     if (ps.is_bin()) {
         *limit_to_decrease -= 1;
         assert(ps.lit2() != pos_lit);
+        if (resolvent.empty()) resolvent.resize(1);
         seen[ps.lit2().toInt()] = 1;
-        dummy.push_back(ps.lit2());
-    } else if (ps.is_clause()) {
-        Clause& cl = *solver->cl_alloc.ptr(ps.get_offset());
-        *limit_to_decrease -= (long)cl.size()/2;
-        for (const Lit lit : cl) {
-            if (lit != pos_lit) {
-                seen[lit.toInt()] = 1;
-                dummy.push_back(lit);
-            }
+        resolvent[0] = ps.lit2();
+        return 1;
+    }
+    if (!ps.is_clause()) return 0;
+
+    const Clause& cl = *solver->cl_alloc.ptr(ps.get_offset());
+    *limit_to_decrease -= (long)cl.size()/2;
+    if (resolvent.size() < cl.size()) resolvent.resize(cl.size());
+    Lit* const start = resolvent.data();
+    Lit* out = start;
+    uint32_t* const s = seen.data();
+    for (const Lit lit : cl) {
+        if (lit != pos_lit) {
+            s[lit.toInt()] = 1;
+            *out++ = lit;
         }
     }
+    return out - start;
 }
 
-bool OccSimplifier::add_neg_lits_to_dummy_and_seen(
+bool OccSimplifier::add_neg_lits_to_resolvent_and_seen(
     const Watched& qs
-    , const Lit& pos_lit
+    , const Lit pos_lit
+    , uint32_t& size
 ) {
+    uint32_t* const s = seen.data();
     if (qs.is_bin()) {
         *limit_to_decrease -= 1;
         assert(qs.lit2() != ~pos_lit);
 
-        if (seen[(~qs.lit2()).toInt()]) return true;
-        if (!seen[qs.lit2().toInt()]) {
-            dummy.push_back(qs.lit2());
-            seen[qs.lit2().toInt()] = 1;
+        if (s[(~qs.lit2()).toInt()]) return true;
+        if (!s[qs.lit2().toInt()]) {
+            if (resolvent.size() <= size) resolvent.resize(size+1);
+            resolvent[size++] = qs.lit2();
+            s[qs.lit2().toInt()] = 1;
         }
-    } else if (qs.is_clause()) {
-        Clause& cl = *solver->cl_alloc.ptr(qs.get_offset());
-        *limit_to_decrease -= (long)cl.size()/2;
-        for (const Lit lit: cl) {
-            if (lit == ~pos_lit)
-                continue;
+        return false;
+    }
+    if (!qs.is_clause()) return false;
 
-            if (seen[(~lit).toInt()]) {
-                return true;
-            }
-
-            if (!seen[lit.toInt()]) {
-                dummy.push_back(lit);
-                seen[lit.toInt()] = 1;
-            }
+    const Clause& cl = *solver->cl_alloc.ptr(qs.get_offset());
+    *limit_to_decrease -= (long)cl.size()/2;
+    if (resolvent.size() < size + cl.size()) resolvent.resize(size + cl.size());
+    Lit* const start = resolvent.data();
+    Lit* out = start + size;
+    bool tautological = false;
+    for (const Lit lit: cl) {
+        if (lit == ~pos_lit) continue;
+        if (s[(~lit).toInt()]) { tautological = true; break; }
+        if (!s[lit.toInt()]) {
+            s[lit.toInt()] = 1;
+            *out++ = lit;
         }
     }
-
-    return false;
+    size = out - start;
+    return tautological;
 }
 
+//The resolvent is in dummy, unless it is tautological
 bool OccSimplifier::resolve_clauses(
     const Watched& ps
     , const Watched& qs
-    , const Lit& pos_lit
+    , const Lit pos_lit
 ) {
     //If clause has already been freed, skip
     if (ps.is_clause()) {
@@ -4988,14 +5003,14 @@ bool OccSimplifier::resolve_clauses(
         if (cl->freed()) return true;
     }
 
-    dummy.clear();
-    add_pos_lits_to_dummy_and_seen(ps, pos_lit);
-    bool tautological = add_neg_lits_to_dummy_and_seen(qs, pos_lit);
+    uint32_t size = add_pos_lits_to_resolvent_and_seen(ps, pos_lit);
+    const bool tautological = add_neg_lits_to_resolvent_and_seen(qs, pos_lit, size);
 
-    *limit_to_decrease -= (long)dummy.size()/2 + 1;
-    for (const Lit lit: dummy) {
-        seen[lit.toInt()] = 0;
-    }
+    *limit_to_decrease -= (long)size/2 + 1;
+    const Lit* const lits = resolvent.data();
+    uint32_t* const s = seen.data();
+    for (uint32_t i = 0; i < size; i++) s[lits[i].toInt()] = 0;
+    if (!tautological) dummy.assign(lits, lits + size);
 
     return tautological;
 }

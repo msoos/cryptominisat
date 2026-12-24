@@ -348,6 +348,7 @@ private:
 
     //Temporaries
     vector<Lit>     dummy;       ///<Used by merge()
+    vector<Lit> resolvent; ///< Buffer of resolve_clauses(), only grows
 
     //Time Limits
     uint64_t clause_lits_added;
@@ -646,16 +647,10 @@ private:
     bool resolve_clauses(
         const Watched& ps
         , const Watched& qs
-        , const Lit& noPosLit
+        , const Lit noPosLit
     );
-    void add_pos_lits_to_dummy_and_seen(
-        const Watched& ps
-        , const Lit& pos_lit
-    );
-    bool add_neg_lits_to_dummy_and_seen(
-        const Watched& qs
-        , const Lit& pos_lit
-    );
+    uint32_t add_pos_lits_to_resolvent_and_seen(const Watched& ps, Lit pos_lit);
+    bool add_neg_lits_to_resolvent_and_seen(const Watched& qs, Lit pos_lit, uint32_t& size);
     bool eliminate_vars();
     void eliminate_empty_resolvent_vars();
     void eliminate_xor_vars();
