@@ -677,6 +677,7 @@ bool SubsumeStrengthen::backw_sub_str_with_impl(
             if (subs_lits[j] == lit_Undef) { //subsume
                 //a duplicate bin may BE our impl -- keep it, later hints use impl_id
                 if (subs[j].ws.get_id() == impl_id) continue;
+                if (!subs[j].ws.red()) ret_sub_str.subsumedIrred = true;
                 remove_binary_cl(subs[j], {impl_id});
             } else { //strengthen: the resolvent is the unit subs_lits[j]
                 lbool val = solver->value(subs_lits[j]);
