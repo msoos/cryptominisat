@@ -82,11 +82,13 @@ class DistillerBin {
         bool go_through_bins(const Lit lit);
         bool out_of_budget();
         void set_cands_marked(const Lit lit1, const bool mark);
-        void remove_bin(const Lit lit1, const Lit lit2, const int32_t ID);
+        void remove_bin(const Lit lit1, const Lit lit2, const int32_t ID, const vector<int32_t>& implied_by = {});
+        vector<int32_t> trail_reasons(PropBy confl); ///< FRAT: IDs of what was propagated
         Solver* solver;
         vec<Watched> tmp;
         vector<Cand> cands;
         vector<Cand> to_rem;
+        vector<vector<int32_t>> to_rem_reasons; ///< FRAT only
         vector<Cand> fallback;
         vector<char> done;
         uint64_t last_all_props = 0;

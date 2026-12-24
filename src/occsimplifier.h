@@ -283,6 +283,7 @@ public:
         , bool frat = true
         , bool allow_empty_watch = false
         , bool only_set_is_removed = false
+        , std::initializer_list<int32_t> implied_by = {} //IDs, for the proof
     );
     void free_clauses_to_free();
     void promote_red_to_irred(Clause& cl);

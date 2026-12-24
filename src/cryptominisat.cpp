@@ -1168,19 +1168,29 @@ DLL_PUBLIC void SATSolver::set_find_xors(bool do_find_xors)
     }
 }
 
-DLL_PUBLIC void SATSolver::set_xlrup(FILE* os, const bool binary)
+static void start_xlrup(CMSatPrivateData* data, FILE* os, const bool binary, const bool del_reasons)
 {
     if (data->solvers.size() > 1) {
         std::cerr << "ERROR: XLRUP cannot be used in multi-threaded mode" << endl;
         exit(-1);
     }
-    if (nVars() > 0) {
+    if (data->solvers[0]->nVarsOuter() + data->vars_to_add > 0) {
         std::cerr << "ERROR: XLRUP cannot be set after variables have been added" << endl;
         exit(-1);
     }
 
-    data->solvers[0]->add_xlrup(os, binary);
+    data->solvers[0]->add_xlrup(os, binary, del_reasons);
     data->solvers[0]->conf.do_hyperbin_and_transred = true;
+}
+
+DLL_PUBLIC void SATSolver::set_xlrup(FILE* os, const bool binary)
+{
+    start_xlrup(data, os, binary, false);
+}
+
+DLL_PUBLIC void SATSolver::set_xlrup_del_reasons(FILE* os, const bool binary)
+{
+    start_xlrup(data, os, binary, true);
 }
 
 DLL_PUBLIC void SATSolver::reserve_input_clause_ids(const uint32_t num_cls)

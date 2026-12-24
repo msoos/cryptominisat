@@ -637,9 +637,9 @@ bool CNF::no_marked_clauses() const
     return true;
 }
 
-void CNF::add_xlrup(FILE* os, const bool binary) {
+void CNF::add_xlrup(FILE* os, const bool binary, const bool del_reasons) {
     if (frat) delete frat;
-    frat = new XLRUPFile(inter_to_outerMain, binary);
+    frat = new XLRUPFile(inter_to_outerMain, binary, del_reasons);
     frat->setFile(os);
     frat->set_sumconflicts_ptr(&sum_conflicts);
     frat->set_sqlstats_ptr(sql_stats);

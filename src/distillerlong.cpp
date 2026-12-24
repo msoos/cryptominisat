@@ -666,11 +666,30 @@ ClOffset DistillerLong::try_distill_clause_and_return_new(
     const bool subsumed = !confl.isnullptr();
     bool have_analysis = false;
 
+    //strict hints while the trail is still intact: units, propagation
+    //reasons in trail order, closing clause (conflict/true-lit reason/orig)
+    const auto trail_hints = [&]() {
+        hints.clear();
+        if (solver->frat->enabled()) {
+            vector<int32_t> rsns;
+            solver->collect_trail_seg_hints(seg_start, hint_units, rsns);
+            int32_t final_id;
+            if (True_confl) final_id = solver->get_reason_id(confl, hint_units);
+            else if (!confl.isnullptr()) final_id = solver->get_confl_id(confl, hint_units);
+            else final_id = stats->id;
+            hints = hint_units;
+            hints.insert(hints.end(), rsns.begin(), rsns.end());
+            hints.push_back(final_id);
+        }
+    };
+
     //Propagation was over irred only, so the clause is an asymmetric
     //tautology of the irred formula: drop it
     if (subsumed && !red && also_remove) {
         const int lev = solver->conf.distill_rem_level;
         if (lev >= 2 || (lev == 1 && !True_confl)) {
+            trail_hints();
+            for (const auto& id: hints) solver->frat->delayed_reason(id);
             return remove_cl();
         }
         //Keeping it. The loop broke at the conflict, so kept_lits is only a
@@ -790,22 +809,7 @@ ClOffset DistillerLong::try_distill_clause_and_return_new(
         return offset;
     }
 
-    //strict hints while the trail is still intact: units, propagation
-    //reasons in trail order, closing clause (conflict/true-lit reason/orig)
-    if (!have_analysis) {
-        hints.clear();
-        if (solver->frat->enabled()) {
-            vector<int32_t> rsns;
-            solver->collect_trail_seg_hints(seg_start, hint_units, rsns);
-            int32_t final_id;
-            if (True_confl) final_id = solver->get_reason_id(confl, hint_units);
-            else if (!confl.isnullptr()) final_id = solver->get_confl_id(confl, hint_units);
-            else final_id = stats->id;
-            hints = hint_units;
-            hints.insert(hints.end(), rsns.begin(), rsns.end());
-            hints.push_back(final_id);
-        }
-    }
+    if (!have_analysis) trail_hints();
 
     solver->cancel_until<false, true>(0);
     solver->detach_modified_clause(cl_lit1, cl_lit2, orig_size, &cl);

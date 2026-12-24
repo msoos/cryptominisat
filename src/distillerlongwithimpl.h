@@ -162,6 +162,8 @@ class DistillerLongWithImpl {
         Solver* solver;
         vector<Lit> lits;
         vector<Lit> lits2;
+        vector<int32_t> ext_bin_ids; ///< FRAT: the bins that gave the literals of lits2 that are not in the clause
+        vector<int32_t> sub_bin_ids; ///< FRAT: why the clause is subsumed
         vector<uint32_t>& seen;
         vector<uint8_t>& seen2;
 

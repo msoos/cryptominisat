@@ -50,6 +50,7 @@ public:
     virtual void forget_delay() { }
     virtual bool get_conf_id() { return false; }
     virtual bool something_delayed() { return false; }
+    virtual void delayed_reason(const int32_t) { } //ID that implies the clause of the delayed deletion
     virtual Frat& operator<<(const int32_t) { return *this; }
     Frat& operator<<(const vector<int32_t>& ids) {
         if (!enabled()) return *this;
@@ -77,8 +78,9 @@ public:
 class XLRUPFile: public Frat
 {
 public:
-    XLRUPFile(vector<uint32_t>& _inter_to_outerMain, const bool _binary) :
+    XLRUPFile(vector<uint32_t>& _inter_to_outerMain, const bool _binary, const bool _del_reasons = false) :
         binary(_binary),
+        del_reasons(_del_reasons),
         inter_to_outer(_inter_to_outerMain)
     {}
     ~XLRUPFile() override { flush(); }
@@ -90,6 +92,7 @@ public:
     FILE* getFile() override { return file; }
     void flush() override { if (file) { write_buf(); fflush(file); } }
     bool something_delayed() override { return delayed_filled; }
+    void delayed_reason(const int32_t id) override { assert(delayed_filled); if (id != 0) delayed.hints.push_back(id); }
     void forget_delay() override { delayed_filled = false; filling_delayed = false; }
 
     Frat& operator<<(const int32_t id) override
@@ -284,9 +287,10 @@ private:
             case FratFlag::weakencl:
                 //the text line leads with an id the checker ignores
                 if (!binary) { put_dec(st.id); put_c(' '); }
-                put_c('d');
+                put_c(del_reasons && st.kind == FratFlag::weakencl ? 'w' : 'd');
                 put_hint(st.id);
                 end_list();
+                if (del_reasons) put_hints(st.hints);
                 end_step();
                 break;
             case FratFlag::delx:
@@ -319,6 +323,7 @@ private:
     }
 
     const bool binary;
+    const bool del_reasons; //not XLRUP: deletions have the IDs that imply the clause, weakened ones are 'w'
     vector<char> buf;
     uint64_t* sum_conflicts = nullptr;
     SQLStats* sql_stats = nullptr;

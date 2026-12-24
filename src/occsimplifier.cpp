@@ -279,10 +279,13 @@ void OccSimplifier::unlink_clause(
     , bool do_frat
     , bool allow_empty_watch
     , bool only_set_is_removed
+    , std::initializer_list<int32_t> implied_by
 ) {
     Clause& cl = *solver->cl_alloc.ptr(offset);
     if (do_frat && solver->frat->enabled()) {
-        (*solver->frat) << del << cl << fin;
+        (*solver->frat) << del << cl << fratchain;
+        for (const auto& id: implied_by) if (id != 0) *solver->frat << id;
+        (*solver->frat) << fin;
     }
 
     if (!cl.red()) {
@@ -1144,13 +1147,13 @@ void OccSimplifier::subs_with_resolvent_clauses()
                     if (sub.ws.is_bin()) {
                         const auto id3 = sub.ws.get_id();
                         if (id3 == id1 || id3 == id2 || sub.ws.red()) continue;
-                        sub_str->remove_binary_cl(sub);
+                        sub_str->remove_binary_cl(sub, {id1, id2});
                         removed++;
                     } else if (sub.ws.is_clause()) {
                         const Clause* cl = solver->cl_alloc.ptr(sub.ws.get_offset());
                         const auto id3 = cl->stats.id;
                         if (id3 == id1 || id3 == id2 || cl->red()) continue;
-                        unlink_clause(sub.ws.get_offset(), true, false, true);
+                        unlink_clause(sub.ws.get_offset(), true, false, true, {id1, id2});
                         removed++;
                     }
                 }
@@ -2151,7 +2154,7 @@ bool OccSimplifier::lit_rem_with_or_gates() {
             assert(found == gate.lits.size());
 
             if (contains_inv_rhs) {
-                unlink_clause(off, true, false, true);
+                unlink_clause(off, true, false, true, {gate.id});
                 removed++;
                 continue;
             }
@@ -2195,7 +2198,12 @@ bool OccSimplifier::lit_rem_with_or_gates() {
                 cl->recalc_abstraction();
             }
             INC_ID(*cl);
-            (*solver->frat) << add << *cl << fratchain << solver->chain << lrog_orig_id << fin << findelay;
+            (*solver->frat) << add << *cl << fratchain << solver->chain << lrog_orig_id << fin;
+            if (solver->frat->enabled()) {
+                solver->frat->delayed_reason(cl->stats.id);
+                solver->frat->delayed_reason(gate.id);
+            }
+            (*solver->frat) << findelay;
             if (!clean_clause(off, true)) {
                 for(auto const& l: gate.lits) seen[l.toInt()] = 0;
                 goto end;

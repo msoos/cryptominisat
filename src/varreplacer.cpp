@@ -448,7 +448,14 @@ inline void VarReplacer::updateBin(
 
         //Drat -- Delete only once
         if (orig_lit1 < orig_lit2) {
-            (*solver->frat) << del << i->get_id() << orig_lit1 << orig_lit2 << fin;
+            (*solver->frat) << del << i->get_id() << orig_lit1 << orig_lit2;
+            if (solver->frat->enabled()) {
+                *solver->frat << fratchain;
+                if (lit1 == lit2) *solver->frat << solver->clause_id;
+                if (lit1 != orig_lit1) *solver->frat << eqbin_for(~orig_lit1);
+                if (lit2 != orig_lit2) *solver->frat << eqbin_for(~orig_lit2);
+            }
+            *solver->frat << fin;
         }
 
         return;
@@ -478,7 +485,14 @@ inline void VarReplacer::updateBin(
             *solver->frat << orig_ID;
         }
         *solver->frat << fin;
-        *solver->frat<< del << i->get_id() << orig_lit1 << orig_lit2 << fin;
+        *solver->frat<< del << i->get_id() << orig_lit1 << orig_lit2;
+        if (solver->frat->enabled()) {
+            *solver->frat << fratchain;
+            if (lit1 != orig_lit1) *solver->frat << eqbin_for(~orig_lit1);
+            if (lit2 != orig_lit2) *solver->frat << eqbin_for(~orig_lit2);
+            *solver->frat << ID;
+        }
+        *solver->frat << fin;
         Watched* i2 = findWatchedOfBinMaybe(solver->watches, orig_lit2, orig_lit1, i->red(), orig_ID);
         if (i2) i2->set_ID(ID);
         else find_watched_of_bin(solver->watches, lit2, orig_lit1, i->red(), orig_ID).set_ID(ID);
@@ -652,10 +666,14 @@ bool VarReplacer::replace_set(vector<ClOffset>& cs) {
         const Lit orig_lit2 = c[1];
 
         tmp_upd_eqbins.clear();
+        tmp_upd_eqbins_back.clear();
         for (Lit& l: c) {
             if (isReplaced_fast(l)) {
                 changed = true;
-                if (solver->frat->enabled()) tmp_upd_eqbins.push_back(eqbin_for(l));
+                if (solver->frat->enabled()) {
+                    tmp_upd_eqbins.push_back(eqbin_for(l));
+                    tmp_upd_eqbins_back.push_back(eqbin_for(~l));
+                }
                 l = get_lit_replaced_with_fast(l);
                 run_stats.replaced_lits++;
             }
@@ -729,7 +747,10 @@ bool VarReplacer::handleUpdatedClause(
     }
     delayed_attach_or_free.push_back(&c);
 
+    for (const auto& id: tmp_upd_eqbins_back) solver->frat->delayed_reason(id);
     if (satisfied) {
+        if (solver->frat->enabled() && solver->value(c[i]) == l_True)
+            solver->frat->delayed_reason(solver->unit_cl_IDs[c[i].var()]);
         (*solver->frat) << findelay;
         c.shrink(c.size()); //needed to make clause cleaner happy
         solver->watches.smudge(orig_lit1);
@@ -742,6 +763,7 @@ bool VarReplacer::handleUpdatedClause(
     (*solver->frat) << add << c;
     if (solver->frat->enabled()) {
         (*solver->frat) << fratchain << solver->chain << tmp_upd_eqbins << orig_id;
+        solver->frat->delayed_reason(c.stats.id);
     }
     (*solver->frat) << fin << findelay;
 
