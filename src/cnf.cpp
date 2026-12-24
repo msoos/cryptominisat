@@ -639,7 +639,10 @@ bool CNF::no_marked_clauses() const
 
 void CNF::add_xlrup(FILE* os, const bool binary, const bool del_reasons) {
     if (frat) delete frat;
-    frat = new XLRUPFile(inter_to_outerMain, binary, del_reasons);
+    auto* xlrup = new XLRUPFile(inter_to_outerMain, binary, del_reasons);
+    if (del_reasons) xlrup->set_unit_id([this](const Lit l) {
+        return l.var() < unit_cl_IDs.size() && value(l) == l_True ? unit_cl_IDs[l.var()] : 0; });
+    frat = xlrup;
     frat->setFile(os);
     frat->set_sumconflicts_ptr(&sum_conflicts);
     frat->set_sqlstats_ptr(sql_stats);

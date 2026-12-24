@@ -333,7 +333,7 @@ Clause* Solver::add_clause_int(
                 *frat << cl_stats->id;
             }
             *frat << fin;
-            *frat << del << (red ? redcl : irredcl) << cl_stats->id << lits << fin;
+            *frat << del << (red ? redcl : irredcl) << cl_stats->id << lits << fratchain << ID << fin;
         }
     } else {
         ID = ++clause_id;

@@ -25,30 +25,29 @@ namespace {
 
 typedef vector<int> Cl;
 
+//In the order given, as LRAT, but there may be useless ones: the reader of the log can drop them
 bool follows(const vector<Cl>& from, const Cl& cl)
 {
     std::set<int> val;
     for (const int l: cl) val.insert(-l);
-    for (bool changed = true; changed;) {
-        changed = false;
-        for (const auto& c: from) {
-            std::set<int> left;
-            bool sat = false;
-            for (const int l: c) {
-                if (val.count(l)) sat = true;
-                else if (!val.count(-l)) left.insert(l);
-            }
-            if (sat) continue;
-            if (left.empty()) return true;
-            if (left.size() == 1) { val.insert(*left.begin()); changed = true; }
-        }
+    for (const auto& c: from) {
+        std::set<int> left;
+        for (const int l: c) if (!val.count(-l)) left.insert(l);
+        if (left.empty()) return true;
+        if (left.size() == 1) val.insert(*left.begin());
+        else if (std::none_of(left.begin(), left.end(), [&](const int l) { return val.count(l); })) return false;
     }
     return false;
 }
 
 struct Simplified { string log; std::set<std::set<int>> cls; bool ok = true; };
 
-Simplified simplify(const vector<Cl>& cls, const int nvars, const bool reasons)
+const string all_passes = "must-scc-vrepl, full-probe, sub-impl, sub-cls-with-bin, distill-cls-onlyrem,"
+    "occ-backw-sub, occ-resolv-subs, occ-rem-with-orgates, must-scc-vrepl, occ-bve, distill-cls-onlyrem,"
+    "occ-backw-sub-str, sub-str-cls-with-bin, clean-cls, distill-cls, distill-bins";
+
+Simplified simplify(const vector<Cl>& cls, const int nvars, const bool reasons,
+    const string& strategy = all_passes, const vector<int>& keep_vars = {1, 2, 3})
 {
     Simplified ret;
     char* buf = nullptr;
@@ -65,10 +64,8 @@ Simplified simplify(const vector<Cl>& cls, const int nvars, const bool reasons)
             for (const int l: c) lits.push_back(Lit(std::abs(l)-1, l < 0));
             s.add_clause(lits);
         }
-        const vector<Lit> keep = {Lit(0, false), Lit(1, false), Lit(2, false)};
-        const string strategy = "must-scc-vrepl, full-probe, sub-impl, sub-cls-with-bin, distill-cls-onlyrem,"
-            "occ-backw-sub, occ-resolv-subs, occ-rem-with-orgates, must-scc-vrepl, occ-bve, distill-cls-onlyrem,"
-            "occ-backw-sub-str, sub-str-cls-with-bin, clean-cls, distill-cls, distill-bins";
+        vector<Lit> keep;
+        for (const int v: keep_vars) keep.push_back(Lit(v-1, false));
         s.simplify(&keep, &strategy);
         ret.ok = s.okay();
         if (ret.ok) {
@@ -128,19 +125,16 @@ void check(const vector<Cl>& cls, const Simplified& simp, Checked& out)
         if (d->kind == 'w') out.weakened++;
         else if (d->kind == 'e') out.equivalences++;
         else {
-            const std::set<int> cl(all.at(d->id).begin(), all.at(d->id).end());
-            bool simple = false;
-            for (const int id: known) {
-                const Cl& c = all.at(id);
-                if (std::all_of(c.begin(), c.end(), [&](const int l) { return cl.count(l); })) { simple = true; break; }
-            }
+            const Cl& cl = all.at(d->id);
+            const bool tautology = std::any_of(cl.begin(), cl.end(), [&](const int l) {
+                return std::find(cl.begin(), cl.end(), -l) != cl.end(); });
             vector<Cl> from;
             for (const int id: d->implied_by) {
-                ASSERT_TRUE(simple || known.count(id)) << "clause " << d->id << " needs " << id;
+                ASSERT_TRUE(known.count(id)) << "clause " << d->id << " needs " << id;
                 from.push_back(all.at(id));
             }
             if (!from.empty()) out.reasons++;
-            ASSERT_TRUE(simple || follows(from, all.at(d->id))) << "clause " << d->id << " has no reason";
+            ASSERT_TRUE(tautology || follows(from, cl)) << "clause " << d->id << " has no reason";
         }
         known.insert(d->id);
     }
@@ -184,6 +178,17 @@ TEST(del_reasons, give_back_the_input)
     EXPECT_GT(sum.weakened, 1000);
     EXPECT_GT(sum.redundant, 100);
     EXPECT_GT(sum.equivalences, 10);
+}
+
+//A redundant binary that subsumes an irredundant one has to become irredundant
+TEST(del_reasons, redundant_bin_subsumes_irred_bin)
+{
+    const vector<Cl> cls = {{6, 10, 4}, {14, -7}, {-7, 10, 6}, {-33, -28, 30, -45}, {8, -10, 7}, {-44, -52, 47, 49, 45},
+        {-46, -39, 40, -42, -41}, {-14, 7}, {-32, -36, -37, 39, -14}, {-51, -49, 54, -46}, {-47, -49, 44, 45, -42},
+        {-4, 6, 7}, {-48, -45, 46, -44}, {-40, 46, 41}, {7, 6, -8, 14}, {35, 30, -32}};
+    const vector<int> keep = {30, 27, 42, 10, 25, 17, 20, 9, 13, 6, 7, 15, 32, 23, 38, 4, 19, 24, 2, 43, 48, 31, 14, 51};
+    Checked sum;
+    check(cls, simplify(cls, 54, true, "must-scc-vrepl, occ-backw-sub, occ-ternary-res, occ-bve, sub-impl", keep), sum);
 }
 
 TEST(del_reasons, not_in_normal_xlrup)

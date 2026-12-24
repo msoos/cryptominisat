@@ -24,7 +24,9 @@ THE SOFTWARE.
 
 #include <vector>
 #include <cstdio>
+#include <algorithm>
 #include <charconv>
+#include <functional>
 
 #include "clause.h"
 #include "sqlstats.h"
@@ -90,6 +92,8 @@ public:
     bool enabled() override { return true; }
     bool del_reasons_enabled() override { return del_reasons; }
     void setFile(FILE* _file) override { file = _file; }
+    //ID of the unit clause of a literal, 0 if there is none
+    void set_unit_id(std::function<int32_t(Lit)> f) { unit_id = std::move(f); }
     void set_sumconflicts_ptr(uint64_t* _sum_conflicts) override { sum_conflicts = _sum_conflicts; }
     void set_sqlstats_ptr(SQLStats* _sql_stats) override { sql_stats = _sql_stats; }
     FILE* getFile() override { return file; }
@@ -157,6 +161,7 @@ public:
                 assert(!delayed_filled);
                 delayed = Step();
                 delayed.kind = del;
+                last_added.id = 0;
                 filling_delayed = true;
                 break;
             case FratFlag::deldelayx:
@@ -167,6 +172,8 @@ public:
                 break;
             case FratFlag::findelay:
                 assert(delayed_filled);
+                if (del_reasons && delayed.kind == del && delayed.hints.empty() && replaces(last_added, delayed))
+                    delayed.hints.push_back(last_added.id);
                 write_step(delayed);
                 forget_delay();
                 break;
@@ -186,6 +193,7 @@ public:
                     write_step(current);
                     if (sql_stats && is_addition(current.kind))
                         sql_stats->set_id_confl(current.id, *sum_conflicts);
+                    if (del_reasons && delayed_filled && current.kind == add) std::swap(last_added, current);
                     current = Step();
                 }
                 break;
@@ -211,6 +219,16 @@ private:
     };
 
     Step& cur() { return filling_delayed ? delayed : current; }
+    static bool replaces(const Step& a, const Step& b)
+    {
+        return a.id != 0 && a.id != b.id && std::ranges::all_of(a.lits, [&](const Lit l) {
+            return std::ranges::find(b.lits, l) != b.lits.end(); });
+    }
+    int32_t satisfied_by(const Step& st) const
+    {
+        if (unit_id) for(const Lit l: st.lits) if (const int32_t id = unit_id(l); id != 0 && id != st.id) return id;
+        return 0;
+    }
     static bool is_addition(const FratFlag k)
     {
         return k == add || k == addx || k == implyclfromx || k == implyxfromcls;
@@ -300,7 +318,11 @@ private:
                 put_c(!del_reasons ? 'd' : st.kind == FratFlag::weakencl ? 'w' : st.what == redcl ? 'r' : st.what == eqcl ? 'e' : 'd');
                 put_hint(st.id);
                 end_list();
-                if (del_reasons) put_hints(st.hints);
+                if (del_reasons) {
+                    const bool search = st.kind == FratFlag::del && st.what == irredcl && st.hints.empty();
+                    if (const int32_t id = search ? satisfied_by(st) : 0; id != 0) put_hint(id);
+                    put_hints(st.hints);
+                }
                 end_step();
                 break;
             case FratFlag::delx:
@@ -342,6 +364,8 @@ private:
     FILE* file = nullptr;
     Step current;
     Step delayed;
+    Step last_added; //since the delayed deletion
+    std::function<int32_t(Lit)> unit_id;
     bool filling_delayed = false;
     bool delayed_filled = false;
     bool done = false;

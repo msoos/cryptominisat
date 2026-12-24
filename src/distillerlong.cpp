@@ -412,7 +412,8 @@ bool DistillerLong::distill_long_cls_all(
                 }
                 if (is_prefix) {
                     Clause* cl = solver->cl_alloc.ptr(todo[at]);
-                    solver->detach_clause(*cl);
+                    *solver->frat << del << *cl << fratchain << solver->cl_alloc.ptr(todo[prev])->stats.id << fin;
+                    solver->detach_clause(*cl, false);
                     solver->free_cl(todo[at]);
                     removed[at] = 1;
                     num_subsumed++;

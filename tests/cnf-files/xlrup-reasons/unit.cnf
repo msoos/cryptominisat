@@ -1,0 +1,10 @@
+c Clause 2 is shortened to clause 5 while it is added, clause 3 is satisfied by the unit
+c RUN: %solver --verb 0 --presimp 1 --preschedule "clean-cls" --xlrup 3 %s %t
+c RUN: cat %t | %OutputCheck %s
+p cnf 5 4
+1 0
+-1 2 3 0
+1 4 5 0
+2 -4 -5 0
+c CHECK: ^2 d 2 0 5 0$
+c CHECK: ^3 d 3 0 1 0$
