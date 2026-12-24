@@ -785,7 +785,7 @@ void OccSimplifier::eliminate_xor_vars()
             assert(!x->vars.empty());
 
             create_dummy_elimed_clause(lit, true);
-            if (x->reason_cl_ID != 0) *solver->frat << del << x->reason_cl_ID <<  x->reason_cl << fin;
+            if (x->reason_cl_ID != 0) *solver->frat << del << redcl << x->reason_cl_ID <<  x->reason_cl << fin;
             lits.clear();
             for(const auto& v: *x) lits.push_back(Lit(v, false));
             lits[0] ^= !x->rhs;
@@ -989,7 +989,7 @@ bool OccSimplifier::clear_vars_from_cls_that_have_been_set()
                     solver->mark_elim_cand(w.lit2());
                     solver->bin_tri.irred_bins--;
                 }
-                *(solver->frat) << del << w.get_id() << l << w.lit2() << fin;
+                *(solver->frat) << del << (w.red() ? redcl : irredcl) << w.get_id() << l << w.lit2() << fin;
                 continue;
             }
 
@@ -3239,7 +3239,7 @@ void OccSimplifier::rem_cls_from_watch_due_to_varelim(const Lit lit, bool only_s
             } else {
                 //If redundant, delayed elimed-based FRAT deletion will not work
                 //so delete explicitly
-                (*solver->frat) << del << watch.get_id() << lits[0] << lits[1] << fin;
+                (*solver->frat) << del << redcl << watch.get_id() << lits[0] << lits[1] << fin;
             }
 
             //Remove
@@ -3467,7 +3467,7 @@ bool OccSimplifier::find_irreg_gate(
         add_varelim_resolvent(last.lits, ClauseStats(), last.hints);
         for(uint32_t i = 0; i+1 < gate_lemmas.size(); i++) {
             const auto& lem = gate_lemmas[i];
-            *solver->frat << del << lem.id << lem.lits << fin;
+            *solver->frat << del << redcl << lem.id << lem.lits << fin;
         }
         return false;
     }

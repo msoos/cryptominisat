@@ -246,7 +246,7 @@ void Congruence::delete_tmps()
     for (auto it = tmps.rbegin(); it != tmps.rend(); ++it) {
         if (it->is_bin) {
             solver->detach_bin_clause(it->a, it->b, false, it->id);
-            *solver->frat << del << it->id << it->a << it->b << fin;
+            *solver->frat << del << redcl << it->id << it->a << it->b << fin;
         } else {
             solver->detach_clause(it->offs, true);
             solver->free_cl(it->offs);

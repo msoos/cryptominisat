@@ -301,7 +301,7 @@ Clause* Solver::add_clause_int(
     add_clause_int_tmp_cl = lits;
     vector<Lit>& ps = add_clause_int_tmp_cl;
     if (!sort_and_clean_clause(ps, lits, red, sorted)) {
-        if (remove_frat) *frat << del << cl_stats->id << lits << fin;
+        if (remove_frat) *frat << del << (red ? redcl : irredcl) << cl_stats->id << lits << fin;
         if (final_lits) final_lits->clear();
         return nullptr;
     }
@@ -333,7 +333,7 @@ Clause* Solver::add_clause_int(
                 *frat << cl_stats->id;
             }
             *frat << fin;
-            *frat << del << cl_stats->id << lits << fin;
+            *frat << del << (red ? redcl : irredcl) << cl_stats->id << lits << fin;
         }
     } else {
         ID = ++clause_id;
@@ -746,7 +746,7 @@ bool Solver::add_clause_outer(vector<Lit>& ps, const vector<Lit>& outer_ps, bool
     const size_t orig_trail_size = trail.size();
 
     if (!add_clause_helper(ps)) {
-        *frat << del << clstats.id << ps << fin;
+        *frat << del << (red ? redcl : irredcl) << clstats.id << ps << fin;
         return false;
     }
 

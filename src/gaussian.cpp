@@ -479,7 +479,7 @@ vector<Lit>* EGaussian::get_reason(const uint32_t row, int32_t& out_id) {
 
     // Clean up previous one
     if (solver->frat->enabled() && xor_reasons[row].id != 0) {
-        *solver->frat << del << xor_reasons[row].id << xor_reasons[row].reason << fin;
+        *solver->frat << del << redcl << xor_reasons[row].id << xor_reasons[row].reason << fin;
     }
 
     assert(compact);
@@ -1473,12 +1473,12 @@ void CMSat::EGaussian::delete_reasons() {
     frat_func_start();
     if (!solver->frat->enabled()) return;
     for(auto& c: xor_reasons) {
-        if (c.id != 0) *solver->frat << del << c.id << c.reason << fin;
+        if (c.id != 0) *solver->frat << del << redcl << c.id << c.reason << fin;
         c.id = 0;
     }
 
     for(const auto& c: del_unit_cls) {
-        *solver->frat << del << c.first << c.second << fin;
+        *solver->frat << del << redcl << c.first << c.second << fin;
     }
     del_unit_cls.clear();
     frat_func_end();

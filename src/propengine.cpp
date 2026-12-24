@@ -1218,7 +1218,7 @@ vector<Lit>* PropEngine::get_xor_reason(const PropBy& reason, int32_t& ID) {
             //delete the id that hint chains collected earlier still point to,
             //so only re-emit when the reason actually changed.
             if (x.reason_cl_ID == 0 || x.reason_cl != tmp_xor_reason) {
-                if (x.reason_cl_ID != 0) *frat << del << x.reason_cl_ID << x.reason_cl << fin;
+                if (x.reason_cl_ID != 0) *frat << del << redcl << x.reason_cl_ID << x.reason_cl << fin;
                 x.reason_cl = tmp_xor_reason;
                 x.reason_cl_ID = ++clause_id;
                 *frat << implyclfromx << x.reason_cl_ID << x.reason_cl

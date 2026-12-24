@@ -2717,7 +2717,7 @@ void Searcher::clean_unused_hyper_bins()
             if (w->is_bin() && w->red() && unused(w->get_id())) {
                 if (lit.toInt() < w->lit2().toInt()) {
                     removed++;
-                    *frat << del << w->get_id() << lit << w->lit2() << fin;
+                    *frat << del << redcl << w->get_id() << lit << w->lit2() << fin;
                 }
                 continue;
             }
@@ -3167,7 +3167,7 @@ size_t Searcher::hyper_bin_res_all(const bool check_for_set_values)
             && (val1 == l_True || val2 == l_True)
         ) {
             //FRAT: emitted at creation, delete the never-attached bin
-            *solver->frat << del << b.get_id() << b.get_lit1() << b.get_lit2() << fin;
+            *solver->frat << del << redcl << b.get_id() << b.get_lit1() << b.get_lit2() << fin;
             continue;
         }
 
@@ -3196,6 +3196,7 @@ std::pair<size_t, size_t> Searcher::remove_useless_bins(bool except_marked)
     size_t removedRed = 0;
 
     if (conf.do_trans_red) {
+        std::map<int32_t, BinaryClause> gone;
         for(auto const& b: uselessBin) {
             prop_stats.otf_hyper_time += 2;
             verb_print(10, "Removing binary clause: " << b
@@ -3227,11 +3228,21 @@ std::pair<size_t, size_t> Searcher::remove_useless_bins(bool except_marked)
                 mark_elim_cand(b.get_lit1());
                 mark_elim_cand(b.get_lit2());
             }
-            *frat << del << b.get_id() << b.get_lit1() << b.get_lit2() << fin;
-
+            if (frat->del_reasons_enabled()) gone.emplace(b.get_id(), b);
+            else *frat << del << b.get_id() << b.get_lit1() << b.get_lit2() << fin;
         }
+        for (const auto& r: useless_bin_reasons) {
+            const auto it = gone.find(r.id);
+            if (it == gone.end()) continue;
+            const auto& b = it->second;
+            *frat << del << (b.is_red() ? redcl : irredcl) << r.id << b.get_lit1() << b.get_lit2()
+                << fratchain << r.implied_by << fin;
+            gone.erase(it);
+        }
+        assert(gone.empty());
     }
     uselessBin.clear();
+    useless_bin_reasons.clear();
 
     return std::make_pair(removedIrred, removedRed);
 }

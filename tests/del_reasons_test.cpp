@@ -6,6 +6,7 @@ SPDX-License-Identifier: MIT
 
 #include "gtest/gtest.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <map>
 #include <random>
@@ -45,8 +46,11 @@ bool follows(const vector<Cl>& from, const Cl& cl)
     return false;
 }
 
-string simplify(const vector<Cl>& cls, const int nvars, const bool reasons)
+struct Simplified { string log; std::set<std::set<int>> cls; bool ok = true; };
+
+Simplified simplify(const vector<Cl>& cls, const int nvars, const bool reasons)
 {
+    Simplified ret;
     char* buf = nullptr;
     size_t size = 0;
     FILE* f = open_memstream(&buf, &size);
@@ -66,20 +70,36 @@ string simplify(const vector<Cl>& cls, const int nvars, const bool reasons)
             "occ-backw-sub, occ-resolv-subs, occ-rem-with-orgates, must-scc-vrepl, occ-bve, distill-cls-onlyrem,"
             "occ-backw-sub-str, sub-str-cls-with-bin, clean-cls, distill-cls, distill-bins";
         s.simplify(&keep, &strategy);
+        ret.ok = s.okay();
+        if (ret.ok) {
+            vector<Lit> lits;
+            bool is_xor, rhs;
+            s.start_getting_constraints(false);
+            while (s.get_next_constraint(lits, is_xor, rhs)) {
+                std::set<int> c;
+                for (const Lit l: lits) c.insert(l.sign() ? -(int)l.var()-1 : (int)l.var()+1);
+                if (!is_xor) ret.cls.insert(c);
+            }
+            s.end_getting_constraints();
+        }
     }
     fclose(f);
-    const string ret(buf, size);
+    ret.log.assign(buf, size);
     free(buf);
     return ret;
 }
 
-struct Checked { int reasons = 0, input_unexplained = 0, weakened = 0; };
+struct Checked { int reasons = 0, weakened = 0, redundant = 0, equivalences = 0; };
 
-void check(const vector<Cl>& cls, const string& log, Checked& out)
+//Read from the end: what is left, the weakened clauses and the equivalences have to give back the input
+void check(const vector<Cl>& cls, const Simplified& simp, Checked& out)
 {
-    std::map<int, Cl> alive;
-    for (const auto& c: cls) { const int id = alive.size()+1; alive[id] = c; }
-    std::istringstream in(log);
+    struct Del { char kind; int id; vector<int> implied_by; };
+    std::map<int, Cl> all;
+    std::set<int> alive;
+    vector<Del> dels;
+    for (const auto& c: cls) { const int id = all.size()+1; all[id] = c; alive.insert(id); }
+    std::istringstream in(simp.log);
     string line;
     while (std::getline(in, line)) {
         std::istringstream s(line);
@@ -87,31 +107,44 @@ void check(const vector<Cl>& cls, const string& log, Checked& out)
         s >> first >> second;
         if (first == "x" || first == "o" || first == "i") continue;
         const auto rest = [&]() { Cl c; int l; while (s >> l && l != 0) c.push_back(l); return c; };
-        if (second != "d" && second != "w") {
+        if (string("dwre").find(second) == string::npos) {
             Cl c;
             if (second != "0") { c = rest(); c.push_back(std::stoi(second)); }
-            alive[std::stoi(first)] = c;
+            const int id = std::stoi(first);
+            all[id] = c;
+            alive.insert(id);
             continue;
         }
-        const Cl gone = rest();
-        const Cl ids = rest();
-        ASSERT_EQ(gone.size(), 1U) << line;
-        const Cl cl = alive.at(gone[0]);
-        alive.erase(gone[0]);
-        if (second == "w") { out.weakened++; continue; }
-        vector<Cl> from;
-        if (!ids.empty()) {
-            for (const int id: ids) {
-                ASSERT_TRUE(alive.count(id)) << "reason " << id << " is gone: " << line;
-                from.push_back(alive.at(id));
-            }
-            out.reasons++;
-            ASSERT_TRUE(follows(from, cl)) << line;
-        } else if (gone[0] <= (int)cls.size()) {
-            for (const auto& a: alive) from.push_back(a.second);
-            if (!follows(from, cl)) out.input_unexplained++;
-        }
+        const Cl id = rest();
+        ASSERT_EQ(id.size(), 1U) << line;
+        ASSERT_EQ(alive.erase(id[0]), 1U) << line;
+        dels.push_back({second[0], id[0], rest()});
     }
+
+    std::set<int> known;
+    for (const int id: alive) if (simp.cls.count({all.at(id).begin(), all.at(id).end()})) known.insert(id);
+    for (auto d = dels.rbegin(); d != dels.rend(); ++d) {
+        if (d->kind == 'r') { out.redundant++; continue; }
+        if (d->kind == 'w') out.weakened++;
+        else if (d->kind == 'e') out.equivalences++;
+        else {
+            const std::set<int> cl(all.at(d->id).begin(), all.at(d->id).end());
+            bool simple = false;
+            for (const int id: known) {
+                const Cl& c = all.at(id);
+                if (std::all_of(c.begin(), c.end(), [&](const int l) { return cl.count(l); })) { simple = true; break; }
+            }
+            vector<Cl> from;
+            for (const int id: d->implied_by) {
+                ASSERT_TRUE(simple || known.count(id)) << "clause " << d->id << " needs " << id;
+                from.push_back(all.at(id));
+            }
+            if (!from.empty()) out.reasons++;
+            ASSERT_TRUE(simple || follows(from, all.at(d->id))) << "clause " << d->id << " has no reason";
+        }
+        known.insert(d->id);
+    }
+    for (int id = 1; id <= (int)cls.size(); id++) ASSERT_TRUE(known.count(id)) << "input clause " << id;
 }
 
 vector<Cl> random_cnf(std::mt19937& rnd, const int nvars)
@@ -135,26 +168,29 @@ vector<Cl> random_cnf(std::mt19937& rnd, const int nvars)
 
 }
 
-TEST(del_reasons, imply_the_removed_clause)
+TEST(del_reasons, give_back_the_input)
 {
     std::mt19937 rnd(1);
     Checked sum;
     for (int i = 0; i < 200; i++) {
         const int nvars = 15 + rnd() % 30;
         const auto cls = random_cnf(rnd, nvars);
-        check(cls, simplify(cls, nvars, true), sum);
+        const auto simp = simplify(cls, nvars, true);
+        if (!simp.ok) continue;
+        check(cls, simp, sum);
         if (HasFatalFailure()) return;
     }
     EXPECT_GT(sum.reasons, 1000);
     EXPECT_GT(sum.weakened, 1000);
-    EXPECT_EQ(sum.input_unexplained, 0);
+    EXPECT_GT(sum.redundant, 100);
+    EXPECT_GT(sum.equivalences, 10);
 }
 
 TEST(del_reasons, not_in_normal_xlrup)
 {
     std::mt19937 rnd(1);
     const auto cls = random_cnf(rnd, 30);
-    std::istringstream in(simplify(cls, 30, false));
+    std::istringstream in(simplify(cls, 30, false).log);
     string line;
     int dels = 0;
     while (std::getline(in, line)) {

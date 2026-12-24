@@ -1,0 +1,9 @@
+c No reasons in normal XLRUP, and other modes are refused
+c RUN: %solver --verb 0 --presimp 1 --preschedule "occ-backw-sub, occ-bve" --xlrup 1 %s %t
+c RUN: grep -q '^1 d 1 0$' %t
+c RUN: not grep -q ' [wre] \|d [0-9]* 0 ' %t
+c RUN: not %solver --verb 0 --xlrup 4 %s %t
+p cnf 5 3
+1 2 3 4 0
+1 2 3 0
+-1 -2 5 0

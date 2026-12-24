@@ -1,0 +1,9 @@
+c Transitive reduction: clause 3 is the path of clauses 1 and 2
+c RUN: %solver --verb 0 --presimp 1 --preschedule "intree-probe" --xlrup 3 %s %t
+c RUN: cat %t | %OutputCheck %s
+p cnf 5 4
+-1 2 0
+-2 3 0
+-1 3 0
+3 5 1 0
+c CHECK: ^3 d 3 0 (1 2|2 1) 0$

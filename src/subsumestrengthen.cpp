@@ -622,7 +622,7 @@ void SubsumeStrengthen::remove_binary_cl(const OccurClause& cl, std::initializer
 {
     solver->detach_bin_clause(cl.lit, cl.ws.lit2(), cl.ws.red(), cl.ws.get_id());
     if (solver->frat->enabled()) {
-        (*solver->frat) << del << cl.ws.get_id() << cl.lit << cl.ws.lit2() << fratchain;
+        (*solver->frat) << del << (cl.ws.red() ? redcl : irredcl) << cl.ws.get_id() << cl.lit << cl.ws.lit2() << fratchain;
         for (const auto& id: implied_by) if (id != 0) *solver->frat << id;
         (*solver->frat) << fin;
     }
@@ -710,7 +710,7 @@ bool SubsumeStrengthen::backw_sub_str_with_impl(
                 //this binary is definitely satisfied
                 solver->detach_bin_clause(
                     subs[j].lit, subs[j].ws.lit2(), subs[j].ws.red(), subs[j].ws.get_id());
-                (*solver->frat) << del << subs[j].ws.get_id() << subs[j].lit << subs[j].ws.lit2() << fin;
+                (*solver->frat) << del << (subs[j].ws.red() ? redcl : irredcl) << subs[j].ws.get_id() << subs[j].lit << subs[j].ws.lit2() << fin;
                 if (!subs[j].ws.red()) {
                     simplifier->n_occurs[subs[j].lit.toInt()]--;
                     simplifier->n_occurs[subs[j].ws.lit2().toInt()]--;

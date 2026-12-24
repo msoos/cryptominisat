@@ -36,7 +36,8 @@ using std::vector;
 namespace CMSat {
 
   enum FratFlag{fin, deldelay, deldelayx, del, delx, findelay, add, addx, origcl, origclx, fratchain, finalcl, finalx, reloc,
-      implyclfromx, implyxfromcls, weakencl, restorecl, assump, unsatcore, modelF};
+      implyclfromx, implyxfromcls, weakencl, restorecl, assump, unsatcore, modelF,
+      irredcl, redcl, eqcl};
   enum FratOutcome{satisfiable, unsatisfiable, unknown};
 
 class Frat
@@ -50,6 +51,7 @@ public:
     virtual void forget_delay() { }
     virtual bool get_conf_id() { return false; }
     virtual bool something_delayed() { return false; }
+    virtual bool del_reasons_enabled() { return false; }
     virtual void delayed_reason(const int32_t) { } //ID that implies the clause of the delayed deletion
     virtual Frat& operator<<(const int32_t) { return *this; }
     Frat& operator<<(const vector<int32_t>& ids) {
@@ -86,6 +88,7 @@ public:
     ~XLRUPFile() override { flush(); }
 
     bool enabled() override { return true; }
+    bool del_reasons_enabled() override { return del_reasons; }
     void setFile(FILE* _file) override { file = _file; }
     void set_sumconflicts_ptr(uint64_t* _sum_conflicts) override { sum_conflicts = _sum_conflicts; }
     void set_sqlstats_ptr(SQLStats* _sql_stats) override { sql_stats = _sql_stats; }
@@ -118,6 +121,7 @@ public:
         assert(!st.have_id);
         st.id = cl.stats.id;
         st.have_id = true;
+        if (cl.red()) st.what = redcl;
         for(const Lit l: cl) st.lits.push_back(l);
         return *this;
     }
@@ -169,6 +173,11 @@ public:
             case FratFlag::fratchain:
                 cur().in_hints = true;
                 break;
+            case FratFlag::irredcl:
+            case FratFlag::redcl:
+            case FratFlag::eqcl:
+                cur().what = flag;
+                break;
             case FratFlag::fin:
                 if (filling_delayed) {
                     filling_delayed = false;
@@ -193,6 +202,7 @@ public:
 private:
     struct Step {
         FratFlag kind = fin;
+        FratFlag what = irredcl;
         int32_t id = 0;
         bool have_id = false;
         bool in_hints = false;
@@ -287,7 +297,7 @@ private:
             case FratFlag::weakencl:
                 //the text line leads with an id the checker ignores
                 if (!binary) { put_dec(st.id); put_c(' '); }
-                put_c(del_reasons && st.kind == FratFlag::weakencl ? 'w' : 'd');
+                put_c(!del_reasons ? 'd' : st.kind == FratFlag::weakencl ? 'w' : st.what == redcl ? 'r' : st.what == eqcl ? 'e' : 'd');
                 put_hint(st.id);
                 end_list();
                 if (del_reasons) put_hints(st.hints);
@@ -323,7 +333,9 @@ private:
     }
 
     const bool binary;
-    const bool del_reasons; //not XLRUP: deletions have the IDs that imply the clause, weakened ones are 'w'
+    //Not XLRUP: deletions have the IDs that imply the clause. 'd': irredundant, 'w': weakened,
+    //'r': redundant or only there for the proof, 'e': equivalence of a replaced variable
+    const bool del_reasons;
     vector<char> buf;
     uint64_t* sum_conflicts = nullptr;
     SQLStats* sql_stats = nullptr;

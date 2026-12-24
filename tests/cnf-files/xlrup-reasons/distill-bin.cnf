@@ -1,0 +1,11 @@
+c A binary implied by the others
+c RUN: %solver --verb 0 --presimp 1 --preschedule "distill-bins" --xlrup 3 %s %t
+c RUN: cat %t | %OutputCheck %s
+p cnf 6 6
+-1 4 0
+-4 5 0
+-1 5 0
+-5 6 0
+-4 6 0
+6 5 3 0
+c CHECK: ^[1-5] d [1-5] 0 [1-6]( [1-6])+ 0$

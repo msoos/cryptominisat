@@ -689,6 +689,7 @@ ClOffset DistillerLong::try_distill_clause_and_return_new(
         const int lev = solver->conf.distill_rem_level;
         if (lev >= 2 || (lev == 1 && !True_confl)) {
             trail_hints();
+            if (True_confl && !hints.empty()) hints.pop_back(); //already there, as a reason on the trail
             for (const auto& id: hints) solver->frat->delayed_reason(id);
             return remove_cl();
         }

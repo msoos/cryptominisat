@@ -474,6 +474,21 @@ Lit HyperEngine::deepest_common_ancestor()
     return foundLit;
 }
 
+//The binaries on the path from 'to' down to 'from', then last_id
+void HyperEngine::add_useless_bin_reason(const int32_t id, Lit from, const Lit to, const int32_t last_id)
+{
+    if (!frat->del_reasons_enabled()) return;
+    UselessBinReason r{id, {}};
+    while (from != to) {
+        const PropBy& data = var_data[from.var()].reason;
+        r.implied_by.push_back(data.get_id());
+        from = data.get_ancestor();
+    }
+    std::reverse(r.implied_by.begin(), r.implied_by.end());
+    r.implied_by.push_back(last_id);
+    useless_bin_reasons.push_back(std::move(r));
+}
+
 void HyperEngine::remove_bin_clause(Lit lit, const int32_t ID)
 {
     //The binary clause we should remove
@@ -501,7 +516,7 @@ void HyperEngine::remove_bin_clause(Lit lit, const int32_t ID)
         if (it != need_to_add_bin_clause.end()) {
             prop_stats.otf_hyper_time += 2;
             //FRAT: its add was emitted at creation, delete it
-            *frat << del << it->get_id() << it->get_lit1() << it->get_lit2() << fin;
+            *frat << del << redcl << it->get_id() << it->get_lit1() << it->get_lit2() << fin;
             need_to_add_bin_clause.erase(it);
         }
         //This will subsume the clause later, so don't remove it
@@ -539,6 +554,7 @@ PropResult HyperEngine::prop_bin_with_ancestor_info(
             const int32_t origID = var_data[lit.var()].reason.get_id();
             assert(origAnc != lit_Undef);
 
+            add_useless_bin_reason(origID, p, origAnc, k->get_id());
             remove_bin_clause(lit, origID);
 
             //Update data indicating what lead to lit
@@ -552,6 +568,7 @@ PropResult HyperEngine::prop_bin_with_ancestor_info(
 
         } else if (remove != lit_Undef) {
             prop_stats.otf_hyper_time += 2;
+            add_useless_bin_reason(k->get_id(), remove, p, var_data[lit.var()].reason.get_id());
             uselessBin.insert(BinaryClause(~p, lit, k->red(), k->get_id()));
         }
     }
