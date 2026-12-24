@@ -740,7 +740,7 @@ bool Solver::add_clause_outer(vector<Lit>& ps, const vector<Lit>& outer_ps, bool
         clstats.id = ++clause_id;
     }
     if (!restore)
-      *frat << "add_clause_outer\n" << origcl << clstats.id << outer_ps << fin;
+      *frat << "add_clause_outer\n" << (red ? add : origcl) << clstats.id << outer_ps << fin;
     if (red) clstats.which_red_array = 0;
 
     const size_t orig_trail_size = trail.size();
@@ -754,7 +754,7 @@ bool Solver::add_clause_outer(vector<Lit>& ps, const vector<Lit>& outer_ps, bool
       *frat << "learning renumbered\n" << add << clstats.id << ps << fin;
 
     std::sort(ps.begin(), ps.end());
-    if (red) assert(!frat->enabled() && "Cannot have both FRAT and adding of redundant clauses");
+    if (red) assert((!frat->enabled() || frat->del_reasons_enabled()) && "Cannot have both FRAT and adding of redundant clauses");
     Clause *cl = add_clause_int(
         ps
         , red //redundant?
@@ -1855,7 +1855,7 @@ lbool Solver::execute_inprocess_strategy(
         } else if (token == "cl-consolidate") {
             cl_alloc.consolidate(this, conf.must_always_conslidate, true);
         } else if (token == "renumber" || token == "must-renumber") {
-            if (conf.do_renumber_vars && !frat->enabled()) {
+            if (conf.do_renumber_vars && (!frat->enabled() || frat->del_reasons_enabled())) {
                 if (!renumber_variables(token == "must-renumber" || conf.must_renumber)) {
                     return l_False;
                 }

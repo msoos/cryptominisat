@@ -317,6 +317,8 @@ bool Solver::backbone_simpl(int64_t orig_max_confl, bool /*cmsgen*/,
         }
     } else if (res != 0) {
         // res == 20 means UNSAT, res == 0 means limit hit (not an error)
+        *frat << add << ++clause_id << fin;
+        set_unsat_cl_id(clause_id);
         ok = false;
     }
     // The T-s below are disjoint, and add up to the total T

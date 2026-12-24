@@ -68,7 +68,7 @@ inline Lit orc_to_lit(int x) {
     return Lit(var, neg);
 }
 
-vector<vector<int>> Solver::get_irred_cls_for_oracle() const {
+vector<vector<int>> Solver::get_irred_cls_for_oracle(vector<int32_t>* ids) const {
     vector<vector<int>> clauses;
     vector<int> tmp;
     for (const auto& off: long_irred_cls) {
@@ -76,6 +76,7 @@ vector<vector<int>> Solver::get_irred_cls_for_oracle() const {
         tmp.clear();
         for (auto const& l: cl) tmp.push_back(orclit(l));
         clauses.push_back(tmp);
+        if (ids) ids->push_back(cl.stats.id);
     }
     for (uint32_t i = 0; i < nVars()*2; i++) {
         Lit l = Lit::toLit(i);
@@ -86,6 +87,7 @@ vector<vector<int>> Solver::get_irred_cls_for_oracle() const {
                 tmp.push_back(orclit(l));
                 tmp.push_back(orclit(ws.lit2()));
                 clauses.push_back(tmp);
+                if (ids) ids->push_back(ws.get_id());
             }
         }
     }
@@ -143,7 +145,12 @@ lbool Solver::oracle_vivif_cls(sspp::oracle::Oracle& oracle, vector<vector<int>>
                 oracle.AddClauseIfNeededAndStr(clause, true);
                 lits_rem += clauses[i].size()-clause.size();
                 clauses[i] = clause;
-                if (clause.empty()) { ok = false; return l_False; }
+                if (clause.empty()) {
+                    *frat << add << ++clause_id << fin;
+                    set_unsat_cl_id(clause_id);
+                    ok = false;
+                    return l_False;
+                }
                 j = -1; //start from beginning
             }
         }
@@ -232,7 +239,7 @@ void Solver::dump_for_oracle(const char* token) const {
 }
 
 bool Solver::oracle_vivif(int fast, bool& backbone_found) {
-    assert(!frat->enabled());
+    assert(!frat->enabled() || frat->del_reasons_enabled());
     assert(okay());
     execute_inprocess_strategy(false, "must-renumber");
     if (!okay()) return okay();
@@ -248,7 +255,12 @@ bool Solver::oracle_vivif(int fast, bool& backbone_found) {
     SimpStatsScope simp_stats_scope(this, "oracle-vivif");
     const double start_time = cpu_time();
 
-    auto clauses = get_irred_cls_for_oracle();
+    vector<int32_t> ids; //only with a proof
+    auto clauses = get_irred_cls_for_oracle(frat->enabled() ? &ids : nullptr);
+    if (frat->enabled()) {
+        auto same_order = mtrand;
+        std::shuffle(ids.begin(), ids.end(), same_order);
+    }
     std::shuffle(clauses.begin(), clauses.end(), mtrand);
     for(auto& cl: clauses) std::shuffle(cl.begin(), cl.end(), mtrand);
     detach_and_free_all_irred_cls();
@@ -287,10 +299,16 @@ bool Solver::oracle_vivif(int fast, bool& backbone_found) {
 
     const double start_finish_time = cpu_time();
     vector<Lit> tmp2;
-    for(const auto& cl: clauses) {
+    for(size_t i = 0; i < clauses.size(); i++) {
         tmp2.clear();
-        for(const auto& l: cl) tmp2.push_back(orc_to_lit(l));
+        for(const auto& l: clauses[i]) tmp2.push_back(orc_to_lit(l));
+        const int32_t new_id = clause_id + 1;
         Clause* cl2 = add_clause_int(tmp2);
+        if (frat->enabled()) {
+            *frat << del << ids[i] << tmp2;
+            if (clause_id >= new_id) *frat << fratchain << new_id;
+            *frat << fin;
+        }
         if (cl2) long_irred_cls.push_back(cl_alloc.get_offset(cl2));
         if (!okay()) return false;
     }
@@ -622,7 +640,7 @@ private:
 
 bool Solver::oracle_sparsify(bool fast)
 {
-    assert(!frat->enabled());
+    assert(!frat->enabled() || frat->del_reasons_enabled());
     execute_inprocess_strategy(false, "sub-impl, occ-backw-sub, must-renumber");
     if (!okay()) return okay() ;
     if (nVars() < 10) return okay();
@@ -632,6 +650,7 @@ bool Solver::oracle_sparsify(bool fast)
     double my_time = cpu_time();
     uint32_t removed = 0;
     uint32_t removed_bin = 0;
+    vector<uint32_t> removed_at; //only with a proof
     auto cs = order_clauses_for_oracle();
     const uint32_t tot_cls = long_irred_cls.size() + bin_tri.irred_bins;
     assert(cs.size() == tot_cls);
@@ -844,6 +863,7 @@ bool Solver::oracle_sparsify(bool fast)
             oracle.SetAssumpLit(l, true);
             if (conf.oracle_rotate) rot.set_removed(i);
             removed++;
+            if (frat->enabled()) removed_at.push_back(i);
             if (!c.binary) {
                 Clause& cl = *cl_alloc.ptr(c.off);
                 assert(!cl.stats.marked_clause);
@@ -868,6 +888,21 @@ bool Solver::oracle_sparsify(bool fast)
     }
 
     fin:
+    //Those kept as redundant get a new ID
+    for (const uint32_t i: removed_at) {
+        const auto& c = cs[i];
+        const int32_t id = c.binary ? c.bin.ID : cl_alloc.ptr(c.off)->stats.id;
+        vector<Lit> lits;
+        for (const int l: cls[i]) lits.push_back(orc_to_lit(l));
+        lits.pop_back(); //indicator
+        const int32_t new_id = ++clause_id;
+        if (conf.oracle_removed_is_learnt || fast) *frat << add << new_id << lits << fratchain << id << fin;
+        *frat << del << id << lits << fin;
+        if (c.binary) {
+            find_watched_of_bin(watches, lits[0], lits[1], false, id).set_ID(new_id);
+            find_watched_of_bin(watches, lits[1], lits[0], false, id).set_ID(new_id);
+        } else cl_alloc.ptr(c.off)->stats.id = new_id;
+    }
     for (const auto& l: oracle.GetLearnedUnits(nVars())) {
         const Lit lit = orc_to_lit(l);
         if (value(lit.var()) == l_Undef) {

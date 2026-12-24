@@ -40,6 +40,20 @@ bool follows(const vector<Cl>& from, const Cl& cl)
     return false;
 }
 
+bool implied(const vector<Cl>& from, const Cl& cl)
+{
+    SATSolver s;
+    s.new_vars(100);
+    const auto lit = [](const int l) { return Lit(std::abs(l)-1, l < 0); };
+    for (const auto& c: from) {
+        vector<Lit> lits;
+        for (const int l: c) lits.push_back(lit(l));
+        s.add_clause(lits);
+    }
+    for (const int l: cl) s.add_clause({~lit(l)});
+    return s.solve() == l_False;
+}
+
 struct Simplified { string log; std::set<std::set<int>> cls; bool ok = true; };
 
 const string all_passes = "must-scc-vrepl, full-probe, sub-impl, sub-cls-with-bin, distill-cls-onlyrem,"
@@ -58,6 +72,7 @@ Simplified simplify(const vector<Cl>& cls, const int nvars, const bool reasons,
         if (reasons) s.set_xlrup_del_reasons(f);
         else s.set_xlrup(f);
         s.reserve_input_clause_ids(cls.size());
+        s.set_renumber(true);
         s.new_vars(nvars);
         for (const auto& c: cls) {
             vector<Lit> lits;
@@ -86,10 +101,10 @@ Simplified simplify(const vector<Cl>& cls, const int nvars, const bool reasons,
     return ret;
 }
 
-struct Checked { int reasons = 0, weakened = 0, redundant = 0, equivalences = 0; };
+struct Checked { int reasons = 0, by_oracle = 0, weakened = 0, redundant = 0, equivalences = 0; };
 
 //Read from the end: what is left, the weakened clauses and the equivalences have to give back the input
-void check(const vector<Cl>& cls, const Simplified& simp, Checked& out)
+void check(const vector<Cl>& cls, const Simplified& simp, Checked& out, const bool oracle = false)
 {
     struct Del { char kind; int id; vector<int> implied_by; };
     std::map<int, Cl> all;
@@ -134,6 +149,14 @@ void check(const vector<Cl>& cls, const Simplified& simp, Checked& out)
                 from.push_back(all.at(id));
             }
             if (!from.empty()) out.reasons++;
+            else if (oracle && !tautology) {
+                //it does not say why, but it has to be implied
+                out.by_oracle++;
+                for (const int id: known) from.push_back(all.at(id));
+                ASSERT_TRUE(implied(from, cl)) << "clause " << d->id;
+                known.insert(d->id);
+                continue;
+            }
             ASSERT_TRUE(tautology || follows(from, cl)) << "clause " << d->id << " has no reason";
         }
         known.insert(d->id);
@@ -178,6 +201,25 @@ TEST(del_reasons, give_back_the_input)
     EXPECT_GT(sum.weakened, 1000);
     EXPECT_GT(sum.redundant, 100);
     EXPECT_GT(sum.equivalences, 10);
+}
+
+TEST(del_reasons, oracle)
+{
+    std::mt19937 rnd(1);
+    Checked sum;
+    for (int i = 0; i < 200; i++) {
+        const int nvars = 30 + rnd() % 30;
+        const auto cls = random_cnf(rnd, nvars);
+        vector<int> keep;
+        for (int v = 1; v <= nvars; v++) if (rnd() % 2) keep.push_back(v);
+        const auto simp = simplify(cls, nvars, true, "must-scc-vrepl, occ-bve, must-renumber, oracle-vivif-sparsify-mustfinish,"
+            "distill-cls, occ-bve, must-scc-vrepl, must-renumber, sub-impl, oracle-vivif-sparsify-mustfinish, clean-cls", keep);
+        if (!simp.ok) continue;
+        check(cls, simp, sum, true);
+        if (HasFatalFailure()) return;
+    }
+    EXPECT_GT(sum.reasons, 1000);
+    EXPECT_GT(sum.by_oracle, 20);
 }
 
 //A redundant binary that subsumes an irredundant one has to become irredundant

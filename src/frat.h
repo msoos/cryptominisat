@@ -337,8 +337,14 @@ private:
                 put_lits(st.lits);
                 end_step();
                 break;
-            //dropped: inputs are numbered by position, no finalization
             case FratFlag::origcl:
+                if (!del_reasons) break; //inputs are numbered by position
+                put_s(binary ? "o" : "o ");
+                put_id(st.id);
+                put_lits(st.lits);
+                end_step();
+                break;
+            //dropped: no finalization
             case FratFlag::finalcl:
             case FratFlag::finalx:
             case FratFlag::restorecl:
@@ -356,7 +362,8 @@ private:
 
     const bool binary;
     //Not XLRUP: deletions have the IDs that imply the clause. 'd': irredundant, 'w': weakened,
-    //'r': redundant or only there for the proof, 'e': equivalence of a replaced variable
+    //'r': redundant or only there for the proof, 'e': equivalence of a replaced variable.
+    //Also has the inputs, as 'o'. Without IDs, a clause or its removal is by Oracle or CadiBack, which do not give them
     const bool del_reasons;
     vector<char> buf;
     uint64_t* sum_conflicts = nullptr;
