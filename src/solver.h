@@ -45,7 +45,7 @@ THE SOFTWARE.
 namespace CMSat {
     class SATSolver;
 }
-namespace sspp::oracle { class Oracle; }
+namespace sspp::oracle { class Oracle; class ProofSink; }
 using std::vector;
 using std::pair;
 using std::string;
@@ -464,9 +464,11 @@ class Solver : public Searcher
         bool oracle_vivif(int fast, bool& finished);
         lbool oracle_vivif_cls(sspp::oracle::Oracle& oracle, vector<vector<int>>& clauses,
                 const bool backbone_found, const int64_t tot_mems, const int64_t mems_per_call,
-                uint64_t& lits_rem);
+                uint64_t& lits_rem,
+            sspp::oracle::ProofSink* proof, vector<int32_t>& ids);
         lbool oracle_find_bins(sspp::oracle::Oracle& oracle, const vector<vector<int>>& clauses,
-                const int64_t tot_mems, uint32_t& bin_added, uint32_t& equiv_added);
+                const int64_t tot_mems, uint32_t& bin_added, uint32_t& equiv_added,
+            sspp::oracle::ProofSink* proof);
         bool oracle_sparsify(bool fast = false);
         void print_cs_ordering(const vector<OracleDat>& cs) const;
         template<bool bin_only> bool probe_inter(const Lit l, uint32_t& min_props);

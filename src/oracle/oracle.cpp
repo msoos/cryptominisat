@@ -807,13 +807,15 @@ void Oracle::LearnTopUnit(const Lit unit, const size_t reason_clause) {
     unit_ids[VarOf(unit)] = proof->learnt({unit}, ids);
 }
 
+void Oracle::LearnEmpty(const size_t conflict_clause) {
+    MakeChain(conflict_clause, {});
+    empty_id = proof->learnt({}, chain);
+    chain = {empty_id};
+}
+
 void Oracle::AddClauseWithID(const vector<Lit>& clause, const int32_t id) {
     assert(proof && cla_info.empty());
-    const size_t pt = clauses.size();
-    AddOrigClause(clause, false);
-    if (clauses.size() == pt) return;
-    clause_ids.resize(pt+1, 0);
-    clause_ids[pt] = id;
+    AddOrigClause(clause, false, id);
 }
 
 // Returns id of conflict clause or 0 if no conflict
@@ -1037,7 +1039,7 @@ TriState Oracle::HardSolve(int64_t max_mems, int64_t mems_startup) {
     }
 }
 
-void Oracle::AddOrigClause(vector<Lit> clause, bool entailed) {
+void Oracle::AddOrigClause(vector<Lit> clause, bool entailed, const int32_t id) {
     assert(CurLevel() == 1);
     for (int i = 0; i < (int)clause.size(); i++) {
         assert(VarOf(clause[i]) >= 1 && VarOf(clause[i]) <= vars);
@@ -1051,9 +1053,11 @@ void Oracle::AddOrigClause(vector<Lit> clause, bool entailed) {
     if (!entailed) ClearSolCache();
     if (clause.size() == 0) {
         unsat = true;
+        empty_id = id;
         return;
     }
     if (clause.size() == 1) {
+        if (proof) unit_ids[VarOf(clause[0])] = id;
         FreezeUnit(clause[0]);
         return;
     }
@@ -1066,6 +1070,7 @@ void Oracle::AddOrigClause(vector<Lit> clause, bool entailed) {
     clause_pos[pt] = 2; // start search at position 2
     for (Lit lit : clause) clauses.push_back(lit);
     clauses.push_back(0);
+    if (proof) { clause_ids.resize(pt+1, 0); clause_ids[pt] = id; }
     // If we have no learned clauses then this is original clause
     // Otherwise this is "learned" clause with glue -1 and used -1
     if (og) {
@@ -1118,7 +1123,10 @@ Oracle::Oracle(int vars_, const vector<vector<Lit>>& clauses_) : vars(vars_), ra
 TriState Oracle::Solve(const vector<Lit>& assumps, bool usecache, int64_t max_mems) {
     int64_t mems_startup = stats.mems;
     chain.clear();
-    if (unsat) return false;
+    if (unsat) {
+        if (empty_id) chain = {empty_id};
+        return false;
+    }
     if (usecache && SatByCache(assumps)) {stats.cache_useful++; return true;}
     cached_sol = -1;
     oclv("SOLVE called ");
@@ -1147,8 +1155,9 @@ TriState Oracle::Solve(const vector<Lit>& assumps, bool usecache, int64_t max_me
             Decide(learned_units.back(), 1);
             learned_units.pop_back();
         }
-        if (Propagate(1)) {
+        if (const size_t confl = Propagate(1)) {
             unsat = true;
+            if (proof) LearnEmpty(confl);
             assert(sol.isFalse() || sol.isUnknown());
             sol = TriState(false);
         }
@@ -1158,8 +1167,9 @@ TriState Oracle::Solve(const vector<Lit>& assumps, bool usecache, int64_t max_me
     } else if (sol.isFalse()) {
         // UNSAT
         if (assumps.size() == 1) {
-            assert(!proof);
-            bool ok = FreezeUnit(Neg(assumps[0]));
+            const Lit unit = Neg(assumps[0]);
+            if (proof && !unsat && LitVal(unit) == 0) unit_ids[VarOf(unit)] = proof->learnt({unit}, chain);
+            bool ok = FreezeUnit(unit);
             if (!ok) {
                 assert(unsat);
             }
@@ -1185,6 +1195,7 @@ bool Oracle::FreezeUnit(Lit unit) {
     size_t confl = Propagate(1);
     if (confl) {
         unsat = true;
+        if (proof) LearnEmpty(confl);
         return false;
     }
     // The freeze (and any level-1 propagation it triggered) may have
@@ -1204,18 +1215,24 @@ bool Oracle::FreezeUnit(Lit unit) {
 
 // Checks if the clause is SAT & then does strengthening on the clause
 // before adding it to the CNF
-bool Oracle::AddClauseIfNeededAndStr(vector<Lit> clause, bool entailed) {
+bool Oracle::AddClauseIfNeededAndStr(vector<Lit> clause, bool entailed, int32_t id) {
     if (unsat) return false;
     assert(CurLevel() == 1);
+    vector<int32_t> ids; // units that shorten it
     for (int i = 0; i < (int)clause.size(); i++) {
         if (LitVal(clause[i]) == 1) return false;
         else if (LitVal(clause[i]) == -1) {
+            if (proof) ids.push_back(unit_ids[VarOf(clause[i])]);
             SwapDel(clause, i);
             i--;
         }
     }
+    if (!ids.empty()) {
+        ids.push_back(id);
+        id = proof->learnt(clause, ids);
+    }
     if (clause.size() <= 1) {
-        AddOrigClause(clause, entailed);
+        AddOrigClause(clause, entailed, id);
         return true;
     }
 
@@ -1232,9 +1249,17 @@ bool Oracle::AddClauseIfNeededAndStr(vector<Lit> clause, bool entailed) {
         }
         size_t confl = Propagate(2);
         if (confl || LitVal(tp) == -1) {
+            if (proof) {
+                if (confl) MakeChain(confl, {});
+                else {
+                    MakeChain(vs[VarOf(tp)].reason, {tp});
+                    chain.push_back(id);
+                }
+            }
             UnDecide(2);
             SwapDel(clause, i);
-            return AddClauseIfNeededAndStr(clause, true);
+            if (proof) id = proof->learnt(clause, chain);
+            return AddClauseIfNeededAndStr(clause, true, id);
         }
 
         // No conflict.
@@ -1244,7 +1269,7 @@ bool Oracle::AddClauseIfNeededAndStr(vector<Lit> clause, bool entailed) {
         } else if (LitVal(tp) == 0) {
             // No propagation -- we need to add the clause
             UnDecide(2);
-            AddOrigClause(clause, entailed);
+            AddOrigClause(clause, entailed, id);
             return true;
         } else {
             assert(0);
@@ -1459,7 +1484,7 @@ int Oracle::Vivify(int64_t max_mems) {
     return removed_lits_irred + removed_lits_red;
 }
 
-vector<vector<Lit>> Oracle::GetLearnedClauses() const {
+vector<vector<Lit>> Oracle::GetLearnedClauses(vector<int32_t>* ids) const {
     assert(CurLevel() == 1);
     vector<vector<Lit>> ret;
     ret.push_back({});
@@ -1469,6 +1494,7 @@ vector<vector<Lit>> Oracle::GetLearnedClauses() const {
             sort(ret.back().begin(), ret.back().end());
             ret.push_back({});
         } else {
+            if (ids && ret.back().empty()) ids->push_back(clause_ids[i]);
             ret.back().push_back(clauses[i]);
         }
     }
@@ -1481,7 +1507,8 @@ vector<vector<Lit>> Oracle::GetLearnedClauses() const {
             ret.push_back({PosLit(v)});
         } else if (LitVal(PosLit(v)) == -1) {
             ret.push_back({NegLit(v)});
-        }
+        } else continue;
+        if (ids) ids->push_back(unit_ids[v]);
     }
     return ret;
 }

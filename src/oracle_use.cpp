@@ -124,11 +124,32 @@ static vector<VarPair> get_cand_var_pairs(const vector<vector<int>>& clauses, co
     return varp;
 }
 
+namespace {
+// What the oracle learns, without the indicator variables
+class LemmaLog : public sspp::oracle::ProofSink {
+public:
+    LemmaLog(Frat& _frat, int32_t& _clause_id, const uint32_t _nvars) : frat(_frat), clause_id(_clause_id), nvars(_nvars) {}
+    int32_t learnt(const vector<sspp::Lit>& clause, const vector<int32_t>& chain) override {
+        lits.clear();
+        for (const auto& l: clause) if (orc_to_lit(l).var() < nvars) lits.push_back(orc_to_lit(l));
+        frat << add << lemmacl << ++clause_id << lits << fratchain << chain << fin;
+        return clause_id;
+    }
+
+private:
+    Frat& frat;
+    int32_t& clause_id;
+    const uint32_t nvars;
+    vector<Lit> lits;
+};
+}
+
 // Vivifies (i.e. shortens) `clauses` in-place with the oracle.
 // l_False: UNSAT was derived, l_Undef: ran out of mems, l_True: all clauses done
+// proof, ids: if there is a proof, ids are those of the clauses
 lbool Solver::oracle_vivif_cls(sspp::oracle::Oracle& oracle, vector<vector<int>>& clauses,
         const bool backbone_found, const int64_t tot_mems, const int64_t mems_per_call,
-        uint64_t& lits_rem) {
+        uint64_t& lits_rem, sspp::oracle::ProofSink* proof, vector<int32_t>& ids) {
     for (uint32_t i = 0; i < clauses.size(); i++) {
         // Backbone has been found, this will never be shorter
         if (backbone_found && clauses[i].size() == 2) continue;
@@ -142,11 +163,14 @@ lbool Solver::oracle_vivif_cls(sspp::oracle::Oracle& oracle, vector<vector<int>>
             if (ret.isFalse()) {
                 sort(assump.begin(), assump.end());
                 auto clause = negate(assump);
-                oracle.AddClauseIfNeededAndStr(clause, true);
+                if (proof) ids[i] = proof->learnt(clause, oracle.GetChain());
+                oracle.AddClauseIfNeededAndStr(clause, true, proof ? ids[i] : 0);
                 lits_rem += clauses[i].size()-clause.size();
                 clauses[i] = clause;
                 if (clause.empty()) {
-                    *frat << add << ++clause_id << fin;
+                    *frat << add << ++clause_id << fratchain;
+                    if (proof) *frat << ids[i];
+                    *frat << fin;
                     set_unsat_cl_id(clause_id);
                     ok = false;
                     return l_False;
@@ -161,7 +185,7 @@ lbool Solver::oracle_vivif_cls(sspp::oracle::Oracle& oracle, vector<vector<int>>
 // Finds binary clauses -- and hence equivalent literals -- between variable pairs.
 // l_False: UNSAT was derived, l_Undef: ran out of mems, l_True: all pairs done
 lbool Solver::oracle_find_bins(sspp::oracle::Oracle& oracle, const vector<vector<int>>& clauses,
-        const int64_t tot_mems, uint32_t& bin_added, uint32_t& equiv_added) {
+        const int64_t tot_mems, uint32_t& bin_added, uint32_t& equiv_added, sspp::oracle::ProofSink* proof) {
     const double pg_start_time = cpu_time();
     const auto varp = get_cand_var_pairs(clauses, nVars());
     verb_print(1, "[oracle-bin] potential pairs: " << varp.size()
@@ -173,11 +197,13 @@ lbool Solver::oracle_find_bins(sspp::oracle::Oracle& oracle, const vector<vector
         const auto ret = oracle.Solve({orclit(~a), orclit(~b)}, true, mems_per_call);
         if (ret.isUnknown()) return l_Undef;
         if (ret.isTrue()) return l_False;
-        Clause* cl = add_clause_int({a, b}, true);
+        vector<int32_t> id;
+        if (proof) id = {proof->learnt({orclit(a), orclit(b)}, oracle.GetChain())};
+        Clause* cl = add_clause_int({a, b}, true, nullptr, true, nullptr, true, lit_Undef, false, false, &id);
         assert(!cl);
         if (!okay()) return l_Undef;
         bin_added++;
-        oracle.AddClauseIfNeededAndStr({orclit(a), orclit(b)}, true);
+        oracle.AddClauseIfNeededAndStr({orclit(a), orclit(b)}, true, proof ? id[0] : 0);
         return l_True;
     };
 
@@ -265,7 +291,15 @@ bool Solver::oracle_vivif(int fast, bool& backbone_found) {
     for(auto& cl: clauses) std::shuffle(cl.begin(), cl.end(), mtrand);
     detach_and_free_all_irred_cls();
 
-    sspp::oracle::Oracle oracle(nVars(), clauses, {});
+    static const vector<vector<int>> no_clauses;
+    sspp::oracle::Oracle oracle(nVars(), frat->enabled() ? no_clauses : clauses); //with a proof they need their IDs
+    LemmaLog lemmas(*frat, clause_id, nVars());
+    LemmaLog* const proof = frat->enabled() ? &lemmas : nullptr;
+    if (proof) {
+        oracle.SetProof(proof);
+        for (size_t i = 0; i < clauses.size(); i++) oracle.AddClauseWithID(clauses[i], ids[i]);
+    }
+    auto short_ids = ids; // of what is left of the clauses
     /* oracle.SetStrictMode(true); */
     oracle.SetVerbosity(2);
     const double build_time = cpu_time() - start_time;
@@ -276,7 +310,7 @@ bool Solver::oracle_vivif(int fast, bool& backbone_found) {
     if (fast > 0) { tot_vivif_mems /= (3*fast); mems_per_call /= (3*fast); }
     uint64_t lits_rem = 0;
     const lbool vivif_ret = oracle_vivif_cls(oracle, clauses, backbone_found,
-            tot_vivif_mems, mems_per_call, lits_rem);
+            tot_vivif_mems, mems_per_call, lits_rem, proof, short_ids);
     if (vivif_ret == l_False) return false;
     const bool early_aborted_vivif = vivif_ret == l_Undef;
     if (!early_aborted_vivif) backbone_found = true;
@@ -290,7 +324,7 @@ bool Solver::oracle_vivif(int fast, bool& backbone_found) {
     uint32_t equiv_added = 0;
     bool early_aborted_bin = false;
     if (conf.oracle_find_bins && nVars() < 10ULL*1000ULL) {
-        const lbool bin_ret = oracle_find_bins(oracle, clauses, tot_bin_mems, bin_added, equiv_added);
+        const lbool bin_ret = oracle_find_bins(oracle, clauses, tot_bin_mems, bin_added, equiv_added, proof);
         if (bin_ret == l_False) return false;
         early_aborted_bin = bin_ret == l_Undef;
     }
@@ -299,25 +333,35 @@ bool Solver::oracle_vivif(int fast, bool& backbone_found) {
 
     const double start_finish_time = cpu_time();
     vector<Lit> tmp2;
+    vector<int32_t> hint;
+    auto add_with_hint = [&](const bool red = false, const ClauseStats* s = nullptr) {
+        return add_clause_int(tmp2, red, s, true, nullptr, true, lit_Undef, false, false, &hint);
+    };
     for(size_t i = 0; i < clauses.size(); i++) {
         tmp2.clear();
         for(const auto& l: clauses[i]) tmp2.push_back(orc_to_lit(l));
         const int32_t new_id = clause_id + 1;
-        Clause* cl2 = add_clause_int(tmp2);
-        if (frat->enabled()) {
-            *frat << del << ids[i] << tmp2;
-            if (clause_id >= new_id) *frat << fratchain << new_id;
-            *frat << fin;
+        if (proof) hint = {short_ids[i]};
+        const auto sat = proof ? std::find_if(tmp2.begin(), tmp2.end(), [&](const Lit l) { return value(l) == l_True; }) : tmp2.end();
+        const int32_t reason = sat == tmp2.end() ? new_id : unit_cl_IDs[sat->var()];
+        Clause* cl2 = add_with_hint();
+        if (proof) {
+            assert((clause_id >= new_id) == (sat == tmp2.end()));
+            *frat << del << ids[i] << tmp2 << fratchain << reason << fin;
         }
         if (cl2) long_irred_cls.push_back(cl_alloc.get_offset(cl2));
         if (!okay()) return false;
     }
 
-    for (const auto& cl: oracle.GetLearnedClauses()) {
+    vector<int32_t> learnt_ids;
+    const auto learnt = oracle.GetLearnedClauses(proof ? &learnt_ids : nullptr);
+    for (size_t i = 0; i < learnt.size(); i++) {
+        const auto& cl = learnt[i];
+        if (proof) hint = {learnt_ids[i]};
         tmp2.clear();
         for(const auto& l: cl) tmp2.push_back(orc_to_lit(l));
         if (cl.size() == 1) {
-            Clause* cl2 = add_clause_int(tmp2);
+            Clause* cl2 = add_with_hint();
             assert(!cl2);
             if (!okay()) return false;
         } else if (conf.oracle_get_learnts) {
@@ -325,7 +369,7 @@ bool Solver::oracle_vivif(int fast, bool& backbone_found) {
             s.which_red_array = 0;
             s.id = ++clause_id;
             s.glue = cl.size();
-            Clause* cl2 = add_clause_int(tmp2, true, &s);
+            Clause* cl2 = add_with_hint(true, &s);
             if (cl2) long_red_cls[0].push_back(cl_alloc.get_offset(cl2));
             if (!okay()) return false;
         }
@@ -474,24 +518,6 @@ vector<Solver::OracleDat> Solver::order_clauses_for_oracle() const
 }
 
 namespace {
-// What the oracle learns, without the indicator variables
-class LemmaLog : public sspp::oracle::ProofSink {
-public:
-    LemmaLog(Frat& _frat, int32_t& _clause_id, const uint32_t _nvars) : frat(_frat), clause_id(_clause_id), nvars(_nvars) {}
-    int32_t learnt(const vector<sspp::Lit>& clause, const vector<int32_t>& chain) override {
-        lits.clear();
-        for (const auto& l: clause) if (orc_to_lit(l).var() < nvars) lits.push_back(orc_to_lit(l));
-        frat << add << lemmacl << ++clause_id << lits << fratchain << chain << fin;
-        return clause_id;
-    }
-
-private:
-    Frat& frat;
-    int32_t& clause_id;
-    const uint32_t nvars;
-    vector<Lit> lits;
-};
-
 // Recursive model rotation (Marques-Silva & Lynce, SAT'11). M satisfies every
 // active clause but C_i, so C_i is needed. Flipping a var of C_i gives M';
 // if M' falsifies exactly one active clause C_k, then F_active \ {C_k} does

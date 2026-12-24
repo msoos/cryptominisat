@@ -365,7 +365,7 @@ private:
     const bool binary;
     //Not XLRUP: deletions have the IDs that imply the clause. 'd': irredundant, 'w': weakened,
     //'r': redundant or only there for the proof, 'e': equivalence of a replaced variable.
-    //Also has the inputs, as 'o'. Without IDs, a clause or its removal is by oracle-vivif.
+    //Also has the inputs, as 'o'.
     //'l': only there because the IDs of a later removal or lemma have it
     const bool del_reasons;
     vector<char> buf;

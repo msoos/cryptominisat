@@ -205,7 +205,8 @@ public:
     // lits removed across all vivified clauses.
     int Vivify(int64_t max_mems = 200LL*1000LL*1000LL);
     bool FreezeUnit(Lit unit);
-    bool AddClauseIfNeededAndStr(vector<Lit> clause, bool entailed);
+    // id: of the clause, with a proof
+    bool AddClauseIfNeededAndStr(vector<Lit> clause, bool entailed, int32_t id = 0);
     void AddClause(const vector<Lit>& clause, bool entailed);
     // Before any clause. Then clauses are only added with their ID, before the first Solve()
     void SetProof(ProofSink* sink) { proof = sink; unit_ids.resize(vars+1, 0); }
@@ -214,7 +215,7 @@ public:
     const vector<int32_t>& GetChain() const { return chain; }
     int32_t GetUnitID(Var v) const { return unit_ids[v]; }
     void PrintStats() const;
-    vector<vector<Lit>> GetLearnedClauses() const;
+    vector<vector<Lit>> GetLearnedClauses(vector<int32_t>* ids = nullptr) const;
     vector<Lit> GetLearnedUnits(int max_var) const;
 
     int CurLevel() const;
@@ -247,6 +248,8 @@ public:
     vector<int32_t> chain_units;
     void MakeChain(size_t conflict_clause, const vector<Lit>& clause);
     void LearnTopUnit(Lit unit, size_t reason_clause);
+    int32_t empty_id = 0;
+    void LearnEmpty(size_t conflict_clause);
 
     bool strict_mode = false;
     uint32_t verb = 0;
@@ -256,7 +259,7 @@ public:
     size_t total_confls = 0;
     size_t last_db_clean = 0;
 
-    void AddOrigClause(vector<Lit> clause, bool entailed);
+    void AddOrigClause(vector<Lit> clause, bool entailed, int32_t id = 0);
     vector<Lit> clauses;
     vector<int> clause_pos; // watch replacement search start position (per clause start)
     vector<vector<Watch>> watches;
