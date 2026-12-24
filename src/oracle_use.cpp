@@ -474,6 +474,24 @@ vector<Solver::OracleDat> Solver::order_clauses_for_oracle() const
 }
 
 namespace {
+// What the oracle learns, without the indicator variables
+class LemmaLog : public sspp::oracle::ProofSink {
+public:
+    LemmaLog(Frat& _frat, int32_t& _clause_id, const uint32_t _nvars) : frat(_frat), clause_id(_clause_id), nvars(_nvars) {}
+    int32_t learnt(const vector<sspp::Lit>& clause, const vector<int32_t>& chain) override {
+        lits.clear();
+        for (const auto& l: clause) if (orc_to_lit(l).var() < nvars) lits.push_back(orc_to_lit(l));
+        frat << add << lemmacl << ++clause_id << lits << fratchain << chain << fin;
+        return clause_id;
+    }
+
+private:
+    Frat& frat;
+    int32_t& clause_id;
+    const uint32_t nvars;
+    vector<Lit> lits;
+};
+
 // Recursive model rotation (Marques-Silva & Lynce, SAT'11). M satisfies every
 // active clause but C_i, so C_i is needed. Flipping a var of C_i gives M';
 // if M' falsifies exactly one active clause C_k, then F_active \ {C_k} does
@@ -650,7 +668,6 @@ bool Solver::oracle_sparsify(bool fast)
     double my_time = cpu_time();
     uint32_t removed = 0;
     uint32_t removed_bin = 0;
-    vector<uint32_t> removed_at; //only with a proof
     auto cs = order_clauses_for_oracle();
     const uint32_t tot_cls = long_irred_cls.size() + bin_tri.irred_bins;
     assert(cs.size() == tot_cls);
@@ -658,6 +675,8 @@ bool Solver::oracle_sparsify(bool fast)
 
     // The "+tot_cls" is for indicator variables
     sspp::oracle::Oracle oracle(nVars()+tot_cls, {});
+    LemmaLog lemmas(*frat, clause_id, nVars());
+    if (frat->enabled()) oracle.SetProof(&lemmas);
     /* oracle.SetStrictMode(true); */
     oracle.SetVerbosity(2);
     vector<sspp::Lit> tmp;
@@ -678,7 +697,8 @@ bool Solver::oracle_sparsify(bool fast)
         }
         // Indicator variable
         tmp.push_back(orclit(Lit(nVars()+i, false)));
-        oracle.AddClause(tmp, false);
+        if (frat->enabled()) oracle.AddClauseWithID(tmp, c.binary ? c.bin.ID : cl_alloc.ptr(c.off)->stats.id);
+        else oracle.AddClause(tmp, false);
         cls.push_back(tmp);
     }
     vector<vector<int>> cls_no_ind;
@@ -702,6 +722,27 @@ bool Solver::oracle_sparsify(bool fast)
         assumps_map[sspp::VarOf(l)] = sspp::IsPos(l);
         assumps_changed.push_back(sspp::VarOf(l));
     }
+
+    //It may be kept as redundant, then with a new ID
+    auto log_removed = [&](const OracleDat& c) {
+        int32_t id;
+        vector<Lit> lits;
+        if (c.binary) {
+            id = c.bin.ID;
+            lits = {c.bin.l1, c.bin.l2};
+        } else {
+            const Clause& cl = *cl_alloc.ptr(c.off);
+            id = cl.stats.id;
+            lits.assign(cl.begin(), cl.end());
+        }
+        const int32_t new_id = ++clause_id;
+        if (conf.oracle_removed_is_learnt || fast) *frat << add << new_id << lits << fratchain << id << fin;
+        *frat << del << id << lits << fratchain << oracle.GetChain() << fin;
+        if (c.binary) {
+            find_watched_of_bin(watches, lits[0], lits[1], false, id).set_ID(new_id);
+            find_watched_of_bin(watches, lits[1], lits[0], false, id).set_ID(new_id);
+        } else cl_alloc.ptr(c.off)->stats.id = new_id;
+    };
 
     // Now try to remove clauses one-by-one
     uint32_t last_printed = 0;
@@ -863,7 +904,6 @@ bool Solver::oracle_sparsify(bool fast)
             oracle.SetAssumpLit(l, true);
             if (conf.oracle_rotate) rot.set_removed(i);
             removed++;
-            if (frat->enabled()) removed_at.push_back(i);
             if (!c.binary) {
                 Clause& cl = *cl_alloc.ptr(c.off);
                 assert(!cl.stats.marked_clause);
@@ -875,6 +915,7 @@ bool Solver::oracle_sparsify(bool fast)
                 find_watched_of_bin(watches, lit1, lit2, false, c.bin.ID).mark_bin_cl();
                 find_watched_of_bin(watches, lit2, lit1, false, c.bin.ID).mark_bin_cl();
             }
+            if (frat->enabled()) log_removed(c);
         }
         /* if (oracle.getStats().mems > mems_before_vivif) { */
         /*     oracle.Vivify(mems_for_vivif/10); */
@@ -888,25 +929,11 @@ bool Solver::oracle_sparsify(bool fast)
     }
 
     fin:
-    //Those kept as redundant get a new ID
-    for (const uint32_t i: removed_at) {
-        const auto& c = cs[i];
-        const int32_t id = c.binary ? c.bin.ID : cl_alloc.ptr(c.off)->stats.id;
-        vector<Lit> lits;
-        for (const int l: cls[i]) lits.push_back(orc_to_lit(l));
-        lits.pop_back(); //indicator
-        const int32_t new_id = ++clause_id;
-        if (conf.oracle_removed_is_learnt || fast) *frat << add << new_id << lits << fratchain << id << fin;
-        *frat << del << id << lits << fin;
-        if (c.binary) {
-            find_watched_of_bin(watches, lits[0], lits[1], false, id).set_ID(new_id);
-            find_watched_of_bin(watches, lits[1], lits[0], false, id).set_ID(new_id);
-        } else cl_alloc.ptr(c.off)->stats.id = new_id;
-    }
     for (const auto& l: oracle.GetLearnedUnits(nVars())) {
         const Lit lit = orc_to_lit(l);
         if (value(lit.var()) == l_Undef) {
-            if (!fully_enqueue_this(lit)) return false;
+            const vector<int32_t> id = {frat->enabled() ? oracle.GetUnitID(sspp::VarOf(l)) : 0};
+            if (!fully_enqueue_this(lit, id[0] ? &id : nullptr)) return false;
         }
     }
     if (fast) conf.oracle_removed_is_learnt = true;

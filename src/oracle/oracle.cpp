@@ -161,6 +161,8 @@ void Oracle::ResizeClauseDb() {
             if (i < clause_pos.size()) new_clause_pos[i] = clause_pos[i];
         }
         vector<CInfo> new_cla_info;
+        vector<int32_t> new_ids = clause_ids;
+        if (proof) new_ids.resize(orig_clauses_size, 0);
         num_lbd2_red_cls = 0;
         num_used_red_cls = 0;
         for (size_t i = 0; i < cla_info.size(); i++) {
@@ -234,6 +236,7 @@ void Oracle::ResizeClauseDb() {
             }
             size_t new_pt = new_clauses.size();
             if (impll) new_reason[VarOf(impll)] = new_pt;
+            if (proof) { new_ids.resize(new_pt+1, 0); new_ids[new_pt] = clause_ids[cls]; }
             if (added) assert(new_clauses.size() == orig_clauses_size);
             else {
                 // Decrement used counter (will be set back to 1+ when clause is bumped)
@@ -266,6 +269,7 @@ void Oracle::ResizeClauseDb() {
         clauses = new_clauses;
         clause_pos = new_clause_pos;
         cla_info = new_cla_info;
+        clause_ids = new_ids;
 #ifdef SLOW_DEBUG
         for (Lit l = 2; l <= vars*2+1; l++) {
             for (const auto& w : watches[l]) assert(clauses[w.cls] == l || clauses[w.cls+1] == l);
@@ -488,7 +492,10 @@ void Oracle::SetAssumpLit(Lit lit, bool freeze) {
 }
 
 void Oracle::Assign(Lit dec, size_t reason_clause, int level) {
-    if (level <= 1) reason_clause = 0;
+    if (level <= 1) {
+        if (proof && reason_clause) LearnTopUnit(dec, reason_clause);
+        reason_clause = 0;
+    }
     Var v = VarOf(dec);
     lit_val[dec] = 1;
     lit_val[Neg(dec)] = -1;
@@ -761,6 +768,54 @@ vector<Lit> Oracle::LearnUip(size_t conflict_clause) {
     return clause;
 }
 
+// The reasons of the conflict, except for the literals of clause: once they are false, chain propagates to a conflict
+void Oracle::MakeChain(size_t conflict_clause, const vector<Lit>& clause) {
+    auto& done = chain_done;
+    auto& units = chain_units;
+    done.assign(vars+1, 0);
+    units.clear();
+    size_t open = 0;
+    for (const Lit l : clause) done[VarOf(l)] = 2;
+    chain = {clause_ids[conflict_clause]};
+    auto mark = [&](size_t cls) {
+        for (; clauses[cls]; cls++) {
+            const Var v = VarOf(clauses[cls]);
+            if (done[v]) continue;
+            done[v] = 2;
+            if (unit_ids[v]) units.push_back(unit_ids[v]);
+            else if (vs[v].reason) { done[v] = 1; open++; }
+        }
+    };
+    mark(conflict_clause);
+    for (size_t i = decided.size(); open; ) {
+        const Var v = decided[--i];
+        if (done[v] != 1) continue;
+        done[v] = 2;
+        open--;
+        chain.push_back(clause_ids[vs[v].reason]);
+        mark(vs[v].reason);
+    }
+    chain.insert(chain.end(), units.begin(), units.end());
+    std::reverse(chain.begin(), chain.end());
+}
+
+void Oracle::LearnTopUnit(const Lit unit, const size_t reason_clause) {
+    vector<int32_t> ids;
+    for (size_t k = reason_clause; clauses[k]; k++)
+        if (clauses[k] != unit && unit_ids[VarOf(clauses[k])]) ids.push_back(unit_ids[VarOf(clauses[k])]);
+    ids.push_back(clause_ids[reason_clause]);
+    unit_ids[VarOf(unit)] = proof->learnt({unit}, ids);
+}
+
+void Oracle::AddClauseWithID(const vector<Lit>& clause, const int32_t id) {
+    assert(proof && cla_info.empty());
+    const size_t pt = clauses.size();
+    AddOrigClause(clause, false);
+    if (clauses.size() == pt) return;
+    clause_ids.resize(pt+1, 0);
+    clause_ids[pt] = id;
+}
+
 // Returns id of conflict clause or 0 if no conflict
 size_t Oracle::Propagate(int level) {
     size_t conflict = 0;
@@ -857,12 +912,23 @@ size_t Oracle::Propagate(int level) {
 int Oracle::CDCLBT(size_t confl_clause, int min_level) {
     stats.conflicts++;
     auto clause = LearnUip(confl_clause);
+    int32_t id = 0;
+    if (proof) {
+        MakeChain(confl_clause, clause);
+        id = proof->learnt(clause, chain);
+    }
+    auto add_learned = [&]() {
+        const size_t pt = AddLearnedClause(clause);
+        if (proof) { clause_ids.resize(pt+1, 0); clause_ids[pt] = id; }
+        return pt;
+    };
     assert(clause.size() >= 1);
     if (clause.size() == 1 || vs[VarOf(clause[1])].level == 1) {
         assert(min_level <= 2);
         UnDecide(3);
         Assign(clause[0], 0, 2);
         learned_units.push_back(clause[0]);
+        if (proof) unit_ids[VarOf(clause[0])] = id;
         stats.learned_units++;
         return 2;
     } else {
@@ -873,7 +939,7 @@ int Oracle::CDCLBT(size_t confl_clause, int min_level) {
         if (ass_level >= min_level) {
             oclv("if (ass_level >= min_level) ");
             UnDecide(ass_level+1);
-            size_t cl_id = AddLearnedClause(clause);
+            size_t cl_id = add_learned();
             Assign(clause[0], cl_id, ass_level);
             return ass_level;
         } else {
@@ -891,7 +957,7 @@ int Oracle::CDCLBT(size_t confl_clause, int min_level) {
                 decs.push_back({MkLit(v, vs[v].phase), vs[v].level});
             }
             UnDecide(ass_level+1);
-            size_t cl_id = AddLearnedClause(clause);
+            size_t cl_id = add_learned();
             Assign(clause[0], cl_id, ass_level);
             if (Propagate(ass_level)) return min_level-1;
             int level = ass_level;
@@ -928,7 +994,10 @@ TriState Oracle::HardSolve(int64_t max_mems, int64_t mems_startup) {
         if (confl_clause) {
             confls++;
             total_confls++;
-            if (cur_level <= 2) return false;
+            if (cur_level <= 2) {
+                if (proof) MakeChain(confl_clause, {});
+                return false;
+            }
             cur_level = CDCLBT(confl_clause);
             assert(cur_level >= 2);
             continue;
@@ -1048,6 +1117,7 @@ Oracle::Oracle(int vars_, const vector<vector<Lit>>& clauses_) : vars(vars_), ra
 
 TriState Oracle::Solve(const vector<Lit>& assumps, bool usecache, int64_t max_mems) {
     int64_t mems_startup = stats.mems;
+    chain.clear();
     if (unsat) return false;
     if (usecache && SatByCache(assumps)) {stats.cache_useful++; return true;}
     cached_sol = -1;
@@ -1055,6 +1125,7 @@ TriState Oracle::Solve(const vector<Lit>& assumps, bool usecache, int64_t max_me
     // TODO: solution caching
     for (const auto& lit : assumps) {
         if (LitVal(lit) == -1) {
+            if (proof && unit_ids[VarOf(lit)]) chain = {unit_ids[VarOf(lit)]};
             prop_q.clear();
             UnDecide(2);
             return false;
@@ -1063,7 +1134,11 @@ TriState Oracle::Solve(const vector<Lit>& assumps, bool usecache, int64_t max_me
         }
     }
     size_t confl_clause = Propagate(2);
-    if (confl_clause) { UnDecide(2); return false; }
+    if (confl_clause) {
+        if (proof) MakeChain(confl_clause, {});
+        UnDecide(2);
+        return false;
+    }
     oclv("HARD SOLVING");
     TriState sol = HardSolve(max_mems, mems_startup);
     UnDecide(2);
@@ -1083,6 +1158,7 @@ TriState Oracle::Solve(const vector<Lit>& assumps, bool usecache, int64_t max_me
     } else if (sol.isFalse()) {
         // UNSAT
         if (assumps.size() == 1) {
+            assert(!proof);
             bool ok = FreezeUnit(Neg(assumps[0]));
             if (!ok) {
                 assert(unsat);

@@ -179,6 +179,13 @@ struct CInfo {
 };
 
 
+// Gets each clause that the oracle learns, and the IDs of the clauses that imply it, in the order of LRAT. Returns its ID
+class ORACLE_PUBLIC ProofSink {
+public:
+    virtual ~ProofSink() = default;
+    virtual int32_t learnt(const vector<Lit>& clause, const vector<int32_t>& chain) = 0;
+};
+
 class ORACLE_PUBLIC Oracle {
 public:
     Oracle(int vars_, const vector<vector<Lit>>& clauses_);
@@ -200,6 +207,12 @@ public:
     bool FreezeUnit(Lit unit);
     bool AddClauseIfNeededAndStr(vector<Lit> clause, bool entailed);
     void AddClause(const vector<Lit>& clause, bool entailed);
+    // Before any clause. Then clauses are only added with their ID, before the first Solve()
+    void SetProof(ProofSink* sink) { proof = sink; unit_ids.resize(vars+1, 0); }
+    void AddClauseWithID(const vector<Lit>& clause, int32_t id);
+    // With a proof, after Solve() was false: the clauses that show it, together with the assumptions
+    const vector<int32_t>& GetChain() const { return chain; }
+    int32_t GetUnitID(Var v) const { return unit_ids[v]; }
     void PrintStats() const;
     vector<vector<Lit>> GetLearnedClauses() const;
     vector<Lit> GetLearnedUnits(int max_var) const;
@@ -226,6 +239,15 @@ public:
     void SetStrictMode(bool s) { strict_mode = s; }
 
  private:
+    ProofSink* proof = nullptr;
+    vector<int32_t> clause_ids; // by clause start
+    vector<int32_t> unit_ids; // by variable
+    vector<int32_t> chain;
+    vector<char> chain_done; // these two for MakeChain
+    vector<int32_t> chain_units;
+    void MakeChain(size_t conflict_clause, const vector<Lit>& clause);
+    void LearnTopUnit(Lit unit, size_t reason_clause);
+
     bool strict_mode = false;
     uint32_t verb = 0;
     uint32_t db_clean_interval = 10000;

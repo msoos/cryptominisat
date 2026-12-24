@@ -275,6 +275,7 @@ bool DistillerBin::try_distill_bin(
     find_watched_of_bin(solver->watches, lit2, lit1, false, ID).mark_bin_cl();
 
     vector<int32_t> reasons;
+    bool have_reasons = false;
     solver->new_decision_level();
     PropBy confl;
     solver->enqueue<true>(~lit1);
@@ -284,6 +285,7 @@ bool DistillerBin::try_distill_bin(
         if (solver->value(lit2) == l_True) {
             //clause can be removed
             reasons = trail_reasons(PropBy());
+            have_reasons = true;
             confl = PropBy(ClOffset(0));
         } else if (solver->value(lit2) == l_False) {
             //Unit derived. Hints: the propagations from ~lit1, then the bin
@@ -316,7 +318,7 @@ bool DistillerBin::try_distill_bin(
     }
 
     if (!confl.isnullptr()) {
-        if (reasons.empty() && solver->value(lit2) != l_True) reasons = trail_reasons(confl);
+        if (!have_reasons) reasons = trail_reasons(confl);
         solver->cancel_until<false, true>(0);
         remove_bin(lit1, lit2, ID, reasons);
         run_stats.cl_removed++;
