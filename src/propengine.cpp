@@ -264,13 +264,8 @@ PropBy PropEngine::gauss_jordan_elim(const Lit p, const uint32_t curr_level)
         }
     }
 
-    if (confl != PropBy()) {
-        for (uint32_t m = 0; m < touched_matrices_gje.size(); m++)
-            gqueuedata[touched_matrices_gje[m]].touched_this_call = false;
-        touched_matrices_gje.clear();
-        return confl;
-    }
-
+    //Even if a plain XOR conflicted: find_truths() has already changed the
+    //responsible var of these rows
     for (uint32_t m = 0; m < touched_matrices_gje.size(); m++) {
         const uint32_t g = touched_matrices_gje[m];
         GaussQData& gqd = gqueuedata[g];
@@ -280,7 +275,8 @@ PropBy PropEngine::gauss_jordan_elim(const Lit p, const uint32_t curr_level)
         }
     }
 
-    PropBy result;
+    PropBy result = confl;
+    if (confl != PropBy()) goto done;
     for (uint32_t m = 0; m < touched_matrices_gje.size(); m++) {
         GaussQData& gqd = gqueuedata[touched_matrices_gje[m]];
 
@@ -1218,7 +1214,7 @@ vector<Lit>* PropEngine::get_xor_reason(const PropBy& reason, int32_t& ID) {
             //delete the id that hint chains collected earlier still point to,
             //so only re-emit when the reason actually changed.
             if (x.reason_cl_ID == 0 || x.reason_cl != tmp_xor_reason) {
-                if (x.reason_cl_ID != 0) *frat << del << x.reason_cl_ID << x.reason_cl << fin;
+                if (x.reason_cl_ID != 0) *frat << del << redcl << x.reason_cl_ID << x.reason_cl << fin;
                 x.reason_cl = tmp_xor_reason;
                 x.reason_cl_ID = ++clause_id;
                 *frat << implyclfromx << x.reason_cl_ID << x.reason_cl

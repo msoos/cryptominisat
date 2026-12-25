@@ -22,6 +22,7 @@ THE SOFTWARE.
 
 #include "constants.h"
 #include "time_mem.h"
+#include <unordered_set>
 #include <cassert>
 #include <iomanip>
 #include <cmath>
@@ -279,10 +280,13 @@ void OccSimplifier::unlink_clause(
     , bool do_frat
     , bool allow_empty_watch
     , bool only_set_is_removed
+    , std::initializer_list<int32_t> implied_by
 ) {
     Clause& cl = *solver->cl_alloc.ptr(offset);
     if (do_frat && solver->frat->enabled()) {
-        (*solver->frat) << del << cl << fin;
+        (*solver->frat) << del << cl << fratchain;
+        for (const auto& id: implied_by) if (id != 0) *solver->frat << id;
+        (*solver->frat) << fin;
     }
 
     if (!cl.red()) {
@@ -782,7 +786,7 @@ void OccSimplifier::eliminate_xor_vars()
             assert(!x->vars.empty());
 
             create_dummy_elimed_clause(lit, true);
-            if (x->reason_cl_ID != 0) *solver->frat << del << x->reason_cl_ID <<  x->reason_cl << fin;
+            if (x->reason_cl_ID != 0) *solver->frat << del << redcl << x->reason_cl_ID <<  x->reason_cl << fin;
             lits.clear();
             for(const auto& v: *x) lits.push_back(Lit(v, false));
             lits[0] ^= !x->rhs;
@@ -986,7 +990,7 @@ bool OccSimplifier::clear_vars_from_cls_that_have_been_set()
                     solver->mark_elim_cand(w.lit2());
                     solver->bin_tri.irred_bins--;
                 }
-                *(solver->frat) << del << w.get_id() << l << w.lit2() << fin;
+                *(solver->frat) << del << (w.red() ? redcl : irredcl) << w.get_id() << l << w.lit2() << fin;
                 continue;
             }
 
@@ -1144,13 +1148,13 @@ void OccSimplifier::subs_with_resolvent_clauses()
                     if (sub.ws.is_bin()) {
                         const auto id3 = sub.ws.get_id();
                         if (id3 == id1 || id3 == id2 || sub.ws.red()) continue;
-                        sub_str->remove_binary_cl(sub);
+                        sub_str->remove_binary_cl(sub, {id1, id2});
                         removed++;
                     } else if (sub.ws.is_clause()) {
                         const Clause* cl = solver->cl_alloc.ptr(sub.ws.get_offset());
                         const auto id3 = cl->stats.id;
                         if (id3 == id1 || id3 == id2 || cl->red()) continue;
-                        unlink_clause(sub.ws.get_offset(), true, false, true);
+                        unlink_clause(sub.ws.get_offset(), true, false, true, {id1, id2});
                         removed++;
                     }
                 }
@@ -2107,9 +2111,13 @@ bool OccSimplifier::lit_rem_with_or_gates() {
 
     uint64_t shortened = 0;
     uint64_t removed = 0;
+    //A gate whose definition is changed cannot be used: that may be thanks to another gate, whose definition
+    //would then be changed thanks to this one, and both would be lost
+    std::unordered_set<int32_t> changed;
     for(const auto& gate: gates) {
         if (!solver->okay()) goto end;
         if (solver->value(gate.rhs) != l_Undef) continue;
+        if (changed.count(gate.id)) continue;
         for(auto const& l: gate.lits) seen[l.toInt()] = 1;
 
         Lit smallest = gate.lits[0];
@@ -2150,8 +2158,9 @@ bool OccSimplifier::lit_rem_with_or_gates() {
             if (found < gate.lits.size()) continue;
             assert(found == gate.lits.size());
 
+            changed.insert(cl->stats.id);
             if (contains_inv_rhs) {
-                unlink_clause(off, true, false, true);
+                unlink_clause(off, true, false, true, {gate.id});
                 removed++;
                 continue;
             }
@@ -2195,7 +2204,12 @@ bool OccSimplifier::lit_rem_with_or_gates() {
                 cl->recalc_abstraction();
             }
             INC_ID(*cl);
-            (*solver->frat) << add << *cl << fratchain << solver->chain << lrog_orig_id << fin << findelay;
+            (*solver->frat) << add << *cl << fratchain << solver->chain << lrog_orig_id << fin;
+            if (solver->frat->enabled()) {
+                solver->frat->delayed_reason(cl->stats.id);
+                solver->frat->delayed_reason(gate.id);
+            }
+            (*solver->frat) << findelay;
             if (!clean_clause(off, true)) {
                 for(auto const& l: gate.lits) seen[l.toInt()] = 0;
                 goto end;
@@ -2948,7 +2962,8 @@ void OccSimplifier::remove_by_frat_recently_elimed_clauses(size_t origElimedSize
             const Lit l = elimed_cls[i].at(at, elimed_cls_lits);
             if (l == lit_Undef) {
                 const int32_t id = newly_elimed_cls_IDs[at_ID++];
-                if (elimed_cls[i].is_xor) *solver->frat << delx << id << lits << fin;
+                if (id == 0) {} //weaken_with_resolvents() did it
+                else if (elimed_cls[i].is_xor) *solver->frat << delx << id << lits << fin;
                 else *solver->frat << weakencl << id << lits << fin;
                 lits.clear();
             } else {
@@ -3231,7 +3246,7 @@ void OccSimplifier::rem_cls_from_watch_due_to_varelim(const Lit lit, bool only_s
             } else {
                 //If redundant, delayed elimed-based FRAT deletion will not work
                 //so delete explicitly
-                (*solver->frat) << del << watch.get_id() << lits[0] << lits[1] << fin;
+                (*solver->frat) << del << redcl << watch.get_id() << lits[0] << lits[1] << fin;
             }
 
             //Remove
@@ -3459,7 +3474,7 @@ bool OccSimplifier::find_irreg_gate(
         add_varelim_resolvent(last.lits, ClauseStats(), last.hints);
         for(uint32_t i = 0; i+1 < gate_lemmas.size(); i++) {
             const auto& lem = gate_lemmas[i];
-            *solver->frat << del << lem.id << lem.lits << fin;
+            *solver->frat << del << redcl << lem.id << lem.lits << fin;
         }
         return false;
     }
@@ -3562,7 +3577,8 @@ bool OccSimplifier::find_ite_gate(
     for(uint32_t i = 0; i < a.size() && limit >= 0; i++, limit--) {
         const Watched& w = a[i];
         if (w.is_bin() || w.is_bnn()) {
-            SLOW_DEBUG_DO(if (w.is_bin()) assert(!w.red()));
+            //recover_ite_gates() has the redundant ones, too
+            SLOW_DEBUG_DO(if (w.is_bin()) assert(!w.red() || out_a_all));
             continue;
         }
 
@@ -4866,6 +4882,27 @@ bool OccSimplifier::all_occ_based_lit_rem()
     return solver->okay();
 }
 
+int32_t OccSimplifier::true_unit_id(const vector<Lit>& lits) const
+{
+    for(const Lit l: lits) if (solver->value(l) == l_True) return solver->unit_cl_IDs[l.var()];
+    return 0;
+}
+
+//Not at the end of the round, like the others: read from the end, a resolvent that is gone by then
+//would come back too late
+void OccSimplifier::weaken_with_resolvents(const size_t first_elimed)
+{
+    std::sort(resolvent_of.begin(), resolvent_of.end());
+    for(size_t i = first_elimed; i < newly_elimed_cls_IDs.size(); i++) {
+        int32_t& id = newly_elimed_cls_IDs[i];
+        *solver->frat << weakencl << id << fratchain;
+        for(auto it = std::lower_bound(resolvent_of.begin(), resolvent_of.end(), std::make_pair(id, 0));
+            it != resolvent_of.end() && it->first == id; ++it) *solver->frat << it->second;
+        *solver->frat << fin;
+        id = 0;
+    }
+}
+
 bool OccSimplifier::maybe_eliminate(const uint32_t var)
 {
     assert(solver->ok);
@@ -4893,82 +4930,107 @@ bool OccSimplifier::maybe_eliminate(const uint32_t var)
     print_var_eliminate_stat(lit);
 
     //Remove clauses
+    const bool log_resolvents = solver->frat->enabled() && solver->frat->del_reasons_enabled();
+    const size_t first_elimed = newly_elimed_cls_IDs.size();
     create_dummy_elimed_clause(lit);
     rem_cls_from_watch_due_to_varelim(lit);
     rem_cls_from_watch_due_to_varelim(~lit);
 
     //Add resolvents
+    resolvent_of.clear();
     while(!resolvents.empty()) {
-        if (!add_varelim_resolvent(resolvents.back_lits(), resolvents.back_stats(),
-                                   resolvents.back_hints())) goto end;
+        const auto parents = resolvents.back_hints();
+        const int32_t satisfied = log_resolvents ? true_unit_id(resolvents.back_lits()) : 0;
+        const int32_t last_id = solver->clause_id;
+        const bool ok = add_varelim_resolvent(resolvents.back_lits(), resolvents.back_stats(), parents);
+        if (log_resolvents) {
+            const int32_t id = satisfied ? satisfied : last_id + 1;
+            resolvent_of.push_back({parents.first, id});
+            resolvent_of.push_back({parents.second, id});
+        }
+        if (!ok) break;
         resolvents.pop();
     }
-
-end:
+    if (log_resolvents) weaken_with_resolvents(first_elimed);
     set_var_as_eliminated(var);
 
     return true; //eliminated!
 }
 
-void OccSimplifier::add_pos_lits_to_dummy_and_seen(
+//The hot loops of BVE. They write through local pointers: re-reading dummy's right after
+//writing seen is mispredicted on some CPUs, depending on code address
+uint32_t OccSimplifier::add_pos_lits_to_resolvent_and_seen(
     const Watched& ps
-    , const Lit& pos_lit
+    , const Lit pos_lit
 ) {
     if (ps.is_bin()) {
         *limit_to_decrease -= 1;
         assert(ps.lit2() != pos_lit);
+        if (resolvent.empty()) resolvent.resize(1);
         seen[ps.lit2().toInt()] = 1;
-        dummy.push_back(ps.lit2());
-    } else if (ps.is_clause()) {
-        Clause& cl = *solver->cl_alloc.ptr(ps.get_offset());
-        *limit_to_decrease -= (long)cl.size()/2;
-        for (const Lit lit : cl) {
-            if (lit != pos_lit) {
-                seen[lit.toInt()] = 1;
-                dummy.push_back(lit);
-            }
+        resolvent[0] = ps.lit2();
+        return 1;
+    }
+    if (!ps.is_clause()) return 0;
+
+    const Clause& cl = *solver->cl_alloc.ptr(ps.get_offset());
+    *limit_to_decrease -= (long)cl.size()/2;
+    if (resolvent.size() < cl.size()) resolvent.resize(cl.size());
+    Lit* const start = resolvent.data();
+    Lit* out = start;
+    uint32_t* const s = seen.data();
+    for (const Lit lit : cl) {
+        if (lit != pos_lit) {
+            s[lit.toInt()] = 1;
+            *out++ = lit;
         }
     }
+    return out - start;
 }
 
-bool OccSimplifier::add_neg_lits_to_dummy_and_seen(
+bool OccSimplifier::add_neg_lits_to_resolvent_and_seen(
     const Watched& qs
-    , const Lit& pos_lit
+    , const Lit pos_lit
+    , uint32_t& size
 ) {
+    uint32_t* const s = seen.data();
     if (qs.is_bin()) {
         *limit_to_decrease -= 1;
         assert(qs.lit2() != ~pos_lit);
 
-        if (seen[(~qs.lit2()).toInt()]) return true;
-        if (!seen[qs.lit2().toInt()]) {
-            dummy.push_back(qs.lit2());
-            seen[qs.lit2().toInt()] = 1;
+        if (s[(~qs.lit2()).toInt()]) return true;
+        if (!s[qs.lit2().toInt()]) {
+            if (resolvent.size() <= size) resolvent.resize(size+1);
+            resolvent[size++] = qs.lit2();
+            s[qs.lit2().toInt()] = 1;
         }
-    } else if (qs.is_clause()) {
-        Clause& cl = *solver->cl_alloc.ptr(qs.get_offset());
-        *limit_to_decrease -= (long)cl.size()/2;
-        for (const Lit lit: cl) {
-            if (lit == ~pos_lit)
-                continue;
+        return false;
+    }
+    if (!qs.is_clause()) return false;
 
-            if (seen[(~lit).toInt()]) {
-                return true;
-            }
-
-            if (!seen[lit.toInt()]) {
-                dummy.push_back(lit);
-                seen[lit.toInt()] = 1;
-            }
+    const Clause& cl = *solver->cl_alloc.ptr(qs.get_offset());
+    *limit_to_decrease -= (long)cl.size()/2;
+    if (resolvent.size() < size + cl.size()) resolvent.resize(size + cl.size());
+    Lit* const start = resolvent.data();
+    Lit* out = start + size;
+    bool tautological = false;
+    for (const Lit lit: cl) {
+        if (lit == ~pos_lit) continue;
+        if (s[(~lit).toInt()]) { tautological = true; break; }
+        if (!s[lit.toInt()]) {
+            s[lit.toInt()] = 1;
+            *out++ = lit;
         }
     }
-
-    return false;
+    size = out - start;
+    return tautological;
 }
 
+//The resolvent is in dummy, unless it is tautological
 bool OccSimplifier::resolve_clauses(
     const Watched& ps
     , const Watched& qs
-    , const Lit& pos_lit
+    , const Lit pos_lit
 ) {
     //If clause has already been freed, skip
     if (ps.is_clause()) {
@@ -4980,14 +5042,14 @@ bool OccSimplifier::resolve_clauses(
         if (cl->freed()) return true;
     }
 
-    dummy.clear();
-    add_pos_lits_to_dummy_and_seen(ps, pos_lit);
-    bool tautological = add_neg_lits_to_dummy_and_seen(qs, pos_lit);
+    uint32_t size = add_pos_lits_to_resolvent_and_seen(ps, pos_lit);
+    const bool tautological = add_neg_lits_to_resolvent_and_seen(qs, pos_lit, size);
 
-    *limit_to_decrease -= (long)dummy.size()/2 + 1;
-    for (const Lit lit: dummy) {
-        seen[lit.toInt()] = 0;
-    }
+    *limit_to_decrease -= (long)size/2 + 1;
+    const Lit* const lits = resolvent.data();
+    uint32_t* const s = seen.data();
+    for (uint32_t i = 0; i < size; i++) s[lits[i].toInt()] = 0;
+    if (!tautological) dummy.assign(lits, lits + size);
 
     return tautological;
 }

@@ -34,6 +34,27 @@ static int oracle_lit_to_dimacs(Lit l) {
     return sspp::IsPos(l) ? var : -var;
 }
 
+// As cake_xlrup --no-binary reads it. The clauses of the CNF are 1, 2, ...
+class ProofFile : public sspp::oracle::ProofSink {
+public:
+    ProofFile(const string& fname, const int32_t num_cls) : out(fname), id(num_cls) {}
+    int32_t learnt(const vector<Lit>& clause, const vector<int32_t>& chain) override {
+        if (done) return id;
+        out << ++id;
+        for (const Lit l : clause) out << ' ' << oracle_lit_to_dimacs(l);
+        out << " 0";
+        for (const int32_t h : chain) out << ' ' << h;
+        out << " 0\n";
+        done = clause.empty();
+        return id;
+    }
+
+private:
+    std::ofstream out;
+    int32_t id;
+    bool done = false;
+};
+
 struct CNF {
     int num_vars = 0;
     int num_clauses = 0;
@@ -158,6 +179,10 @@ int main(int argc, char* argv[]) {
         .help("Luby restart-factor multiplier")
         .default_value(400).scan<'i', int>();
 
+    program.add_argument("--proof")
+        .help("Write the proof of UNSAT here, for cake_xlrup --no-binary. Not with --vivify")
+        .default_value(string());
+
     try {
         program.parse_args(argc, argv);
     } catch (const std::exception& err) {
@@ -174,6 +199,12 @@ int main(int argc, char* argv[]) {
     int cf_t1       = program.get<int>("--tier1-max-glue");
     int cf_t2       = program.get<int>("--tier2-max-glue");
     int cf_restart  = program.get<int>("--restart-factor");
+
+    const string proof_file = program.get<string>("--proof");
+    if (do_vivify && !proof_file.empty()) {
+        cerr << "ERROR: --vivify has no proof" << endl;
+        return 1;
+    }
 
     // Parse DIMACS
     if (verb >= 1) cout << "c Reading " << input_file << " ..." << endl;
@@ -194,7 +225,13 @@ int main(int argc, char* argv[]) {
     }
 
     // Create and configure oracle
-    sspp::oracle::Oracle oracle(cnf.num_vars, cnf.clauses);
+    ProofFile proof(proof_file, cnf.clauses.size());
+    const bool with_proof = !proof_file.empty();
+    sspp::oracle::Oracle oracle(cnf.num_vars, with_proof ? vector<vector<Lit>>() : cnf.clauses);
+    if (with_proof) {
+        oracle.SetProof(&proof);
+        for (size_t i = 0; i < cnf.clauses.size(); i++) oracle.AddClauseWithID(cnf.clauses[i], i+1);
+    }
     oracle.SetVerbosity(verb >= 2 ? 1 : 0);
     oracle.SetStrictMode(true);
     oracle.SetDbCleanInterval(cf_db_clean);
@@ -241,6 +278,7 @@ int main(int argc, char* argv[]) {
         cout << " 0" << endl;
         return 10;
     } else if (result.isFalse()) {
+        if (with_proof) proof.learnt({}, oracle.GetChain());
         cout << "s UNSATISFIABLE" << endl;
         return 20;
     } else {

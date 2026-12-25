@@ -92,6 +92,7 @@ namespace CMSat {
         int sql = 0;
         double timeout = numeric_limits<double>::max();
         bool interrupted = false;
+        bool hyperbin_without_proof = false; //what to set do_hyperbin_and_transred to in stop_xlrup()
 
         //variables and clauses added/to add.
         //This is to make it faster to add variables/clasues
@@ -1168,19 +1169,38 @@ DLL_PUBLIC void SATSolver::set_find_xors(bool do_find_xors)
     }
 }
 
-DLL_PUBLIC void SATSolver::set_xlrup(FILE* os, const bool binary)
+static void start_xlrup(CMSatPrivateData* data, FILE* os, const bool binary, const bool del_reasons)
 {
     if (data->solvers.size() > 1) {
         std::cerr << "ERROR: XLRUP cannot be used in multi-threaded mode" << endl;
         exit(-1);
     }
-    if (nVars() > 0) {
+    if (data->solvers[0]->nVarsOuter() + data->vars_to_add > 0) {
         std::cerr << "ERROR: XLRUP cannot be set after variables have been added" << endl;
         exit(-1);
     }
 
-    data->solvers[0]->add_xlrup(os, binary);
+    data->solvers[0]->add_xlrup(os, binary, del_reasons);
+    data->hyperbin_without_proof = data->solvers[0]->conf.do_hyperbin_and_transred;
     data->solvers[0]->conf.do_hyperbin_and_transred = true;
+}
+
+DLL_PUBLIC void SATSolver::set_xlrup(FILE* os, const bool binary)
+{
+    start_xlrup(data, os, binary, false);
+}
+
+DLL_PUBLIC void SATSolver::set_xlrup_del_reasons(FILE* os, const bool binary)
+{
+    start_xlrup(data, os, binary, true);
+}
+
+DLL_PUBLIC void SATSolver::stop_xlrup()
+{
+    Solver& s = *data->solvers[0];
+    if (!s.frat->enabled()) return;
+    s.stop_xlrup();
+    s.conf.do_hyperbin_and_transred = data->hyperbin_without_proof;
 }
 
 DLL_PUBLIC void SATSolver::reserve_input_clause_ids(const uint32_t num_cls)
@@ -1561,9 +1581,13 @@ DLL_PUBLIC lbool SATSolver::find_fast_backw(FastBackwData fast_backw)
     data->solvers[0]->fast_backw = fast_backw;
     bool backup_doVarElim = data->solvers[0]->conf.do_var_elim;
     data->solvers[0]->conf.do_var_elim = true;
+    //Distilling and simplifying during this takes longer than what it saves
+    const bool backup_never_stop_search = data->solvers[0]->conf.never_stop_search;
+    data->solvers[0]->conf.never_stop_search = true;
     const auto ret = solve(nullptr, true);
     data->solvers[0]->fast_backw = FastBackwData();
     data->solvers[0]->conf.do_var_elim = backup_doVarElim;
+    data->solvers[0]->conf.never_stop_search = backup_never_stop_search;
 
     return ret;
 }

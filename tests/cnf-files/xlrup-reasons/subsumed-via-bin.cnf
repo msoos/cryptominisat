@@ -1,0 +1,9 @@
+c Clause 1 with -4, from clause 2, is subsumed by clause 3
+c RUN: %solver --verb 0 --presimp 1 --preschedule "sub-cls-with-bin" --xlrup 3 %s %t
+c RUN: cat %t | %OutputCheck %s
+p cnf 5 4
+1 2 3 0
+1 4 0
+2 -4 0
+-1 -2 -3 5 0
+c CHECK: ^1 d 1 0 [23] [23] 0$

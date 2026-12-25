@@ -40,7 +40,6 @@ using std::endl;
 CardFinder::CardFinder(Solver* _solver) :
     solver(_solver)
     , seen(solver->seen)
-    , seen2(solver->seen2)
     , to_clear(solver->to_clear)
 {
 }
@@ -94,9 +93,10 @@ void CardFinder::get_vars_with_clash(const vector<Lit>& lits, vector<uint32_t>& 
 //
 void CardFinder::find_two_product_atmost1() {
     vector<vector<Lit>> new_cards;
+    vector<char> row_done(cards.size(), 0); //there can be more cards than literals, so not seen2
     for(size_t at_row = 0; at_row < cards.size(); at_row++) {
         vector<Lit>& card_row = cards[at_row];
-        seen2[at_row] = 1;
+        row_done[at_row] = 1;
         if (card_row.empty()) {
             continue;
         }
@@ -126,7 +126,7 @@ void CardFinder::find_two_product_atmost1() {
                 for(const auto& ws2: solver->watches[c]) {
                     if (ws2.is_idx()) {
                         size_t at_col = ws2.get_idx();
-                        if (seen2[at_col]) {
+                        if (row_done[at_col]) {
                             //only do row1->row2, it's good enough
                             //don't do reverse too
                             continue;
@@ -181,11 +181,6 @@ void CardFinder::find_two_product_atmost1() {
         std::sort(card.begin(), card.end());
         std::swap(cards[old_size], card);
         old_size++;
-    }
-
-    //clear seen2
-    for(size_t at_row = 0; at_row < cards.size(); at_row++) {
-        seen2[at_row] = 0;
     }
 }
 

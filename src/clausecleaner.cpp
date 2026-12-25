@@ -54,7 +54,7 @@ void ClauseCleaner::clean_binary_implicit(
     if (satisfied(*i, lit)) {
         //Only delete once
         if (lit < i->lit2()) {
-            (*solver->frat) << del << i->get_id() << lit << i->lit2() << fin;
+            (*solver->frat) << del << (i->red() ? redcl : irredcl) << i->get_id() << lit << i->lit2() << fin;
         }
 
         if (i->red()) impl_data.remLBin++;

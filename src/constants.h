@@ -205,7 +205,7 @@ inline uint32_t rnd_uint(std::mt19937_64& mtrand, const uint32_t maximum_inclusi
 #endif
 
 #define del_xor_reason(x) do {\
-    if ((x).reason_cl_ID != 0) *solver->frat << del << (x).reason_cl_ID << (x).reason_cl << fin; \
+    if ((x).reason_cl_ID != 0) *solver->frat << del << redcl << (x).reason_cl_ID << (x).reason_cl << fin; \
     (x).reason_cl_ID = 0; \
     } while (0)
 

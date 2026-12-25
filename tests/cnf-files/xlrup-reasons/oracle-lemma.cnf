@@ -1,0 +1,11 @@
+c Oracle learns 4 1 (6), and needs it to remove 4 -9 6
+c RUN: %solver --verb 0 --presimp 1 --preschedule "must-renumber, oracle-sparsify" --xlrup 3 %s %t
+c RUN: cat %t | %OutputCheck %s
+p cnf 11 5
+6 -9 10 0
+4 -1 -10 0
+4 -9 6 0
+-7 4 1 0
+1 7 4 0
+c CHECK: ^l 6 (4 1|1 4) 0 (4 5|5 4) 0$
+c CHECK-NEXT: ^3 d 3 0 1 6 2 0$

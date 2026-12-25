@@ -56,7 +56,7 @@ jobs:
         -DSTATIC_BINARY=OFF \
         -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
         -S . -B build
-        cmake --build build --parallel
+        cmake --build build --parallel 4
 
     - name: Test
       run: ctest --test-dir build --output-on-failure --no-tests=error --parallel 4

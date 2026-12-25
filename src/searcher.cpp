@@ -1548,6 +1548,7 @@ lbool Searcher::search()
 
     //Stats reset & update
     stats.num_restarts++;
+    if (fast_backw.fast_backw_on) print_fast_backw_progress();
     restarts_in_mode[rst.stable]++;
     hist.clear();
     hist.reset_glueHist_size(conf.short_term_history_size);
@@ -2717,7 +2718,7 @@ void Searcher::clean_unused_hyper_bins()
             if (w->is_bin() && w->red() && unused(w->get_id())) {
                 if (lit.toInt() < w->lit2().toInt()) {
                     removed++;
-                    *frat << del << w->get_id() << lit << w->lit2() << fin;
+                    *frat << del << redcl << w->get_id() << lit << w->lit2() << fin;
                 }
                 continue;
             }
@@ -2838,7 +2839,7 @@ lbool Searcher::solve(const uint64_t _max_confls) {
     init_restart_sched();
     STATS_DO(check_calc_satzilla_features(true));
 
-    SLOW_DEBUG_DO(assert(fast_backw.fast_backw_on || solver->check_order_heap_sanity()));
+    SLOW_DEBUG_DO(assert(solver->check_order_heap_sanity()));
     while(stats.conflicts < max_confl_per_search_solve_call && status == l_Undef) {
         //trail may be non-empty due to restart trail reuse
         if (decision_level() == 0) {
@@ -2866,7 +2867,7 @@ lbool Searcher::solve(const uint64_t _max_confls) {
         if (status == l_Undef) {
             setup_branch_strategy();
         }
-        SLOW_DEBUG_DO(assert(fast_backw.fast_backw_on || solver->check_order_heap_sanity()));
+        SLOW_DEBUG_DO(assert(solver->check_order_heap_sanity()));
 
         if (must_abort(status)) goto end;
     }
@@ -2993,7 +2994,7 @@ void Searcher::finish_up_solve(const lbool status) {
     }
 
     if (status == l_True) {
-        SLOW_DEBUG_DO(assert(fast_backw.fast_backw_on || solver->check_order_heap_sanity()));
+        SLOW_DEBUG_DO(assert(solver->check_order_heap_sanity()));
         assert(solver->prop_at_head());
         model = assigns;
         cancel_until(0);
@@ -3167,7 +3168,7 @@ size_t Searcher::hyper_bin_res_all(const bool check_for_set_values)
             && (val1 == l_True || val2 == l_True)
         ) {
             //FRAT: emitted at creation, delete the never-attached bin
-            *solver->frat << del << b.get_id() << b.get_lit1() << b.get_lit2() << fin;
+            *solver->frat << del << redcl << b.get_id() << b.get_lit1() << b.get_lit2() << fin;
             continue;
         }
 
@@ -3196,6 +3197,7 @@ std::pair<size_t, size_t> Searcher::remove_useless_bins(bool except_marked)
     size_t removedRed = 0;
 
     if (conf.do_trans_red) {
+        std::map<int32_t, BinaryClause> gone;
         for(auto const& b: uselessBin) {
             prop_stats.otf_hyper_time += 2;
             verb_print(10, "Removing binary clause: " << b
@@ -3227,11 +3229,22 @@ std::pair<size_t, size_t> Searcher::remove_useless_bins(bool except_marked)
                 mark_elim_cand(b.get_lit1());
                 mark_elim_cand(b.get_lit2());
             }
-            *frat << del << b.get_id() << b.get_lit1() << b.get_lit2() << fin;
-
+            if (frat->del_reasons_enabled()) gone.emplace(b.get_id(), b);
+            else *frat << del << b.get_id() << b.get_lit1() << b.get_lit2() << fin;
         }
+        for (const auto& b: useless_never_added) gone.emplace(b.get_id(), b);
+        useless_never_added.clear();
+        for (const auto& r: useless_bin_reasons) {
+            const auto it = gone.find(r.id);
+            if (it == gone.end()) continue;
+            const auto& b = it->second;
+            *frat << del << (b.is_red() ? redcl : irredcl) << r.id << b.get_lit1() << b.get_lit2()
+                << fratchain << r.implied_by << fin;
+            gone.erase(it);
+        }
+        assert(gone.empty());
     }
-    uselessBin.clear();
+    clear_useless_bins();
 
     return std::make_pair(removedIrred, removedRed);
 }
@@ -3580,6 +3593,7 @@ ConflictData Searcher::find_conflict_level(PropBy& pb) {
 }
 
 bool Searcher::check_order_heap_sanity() {
+    if (fast_backw.fast_backw_on) return true; //new_decision_fast_backw() does not put them back
     if (conf.sampling_vars_set) {
         for(uint32_t outer_var: conf.sampling_vars) {
             outer_var = solver->var_replacer->get_var_replaced_with_outer(outer_var);
@@ -3773,6 +3787,24 @@ void Searcher::create_new_fast_backw_assumption()
     fast_backw._assumptions->push_back(l2);
 }
 
+void Searcher::print_fast_backw_progress()
+{
+    if (!fast_backw.verb) return;
+    const double t = cpu_time();
+    if (fast_backw.start_time == 0) fast_backw.start_time = fast_backw.last_print_time = t;
+    if (t < fast_backw.last_print_time + 5) return;
+    fast_backw.last_print_time = t;
+    cout << conf.prefix << "[fast-backw]"
+        << " left: " << fast_backw._assumptions->size() - fast_backw.indep_vars->size()
+        << " dep: " << fast_backw.num_dep
+        << " indep: " << fast_backw.num_indep
+        << " out-of-confl: " << fast_backw.indep_because_ran_out_of_confl
+        << " confl: " << sum_conflicts
+        << " rst: " << stats.num_restarts
+        << " T: " << std::setprecision(2) << std::fixed << t - fast_backw.start_time
+        << endl;
+}
+
 lbool Searcher::new_decision_fast_backw()
 {
     Lit next = lit_Undef;
@@ -3792,6 +3824,7 @@ lbool Searcher::new_decision_fast_backw()
             fast_backw._assumptions->pop_back();
             fast_backw._assumptions->pop_back();
             fast_backw.non_indep_vars->push_back(*fast_backw.test_var);
+            fast_backw.num_dep++;
 
             //We reached the bottom
             if (fast_backw._assumptions->size() == fast_backw.indep_vars->size()) {
@@ -3843,6 +3876,7 @@ lbool Searcher::new_decision_fast_backw()
                     backup.push_back(fast_backw._assumptions->at(i));
                 }
                 fast_backw.indep_vars->push_back(*fast_backw.test_var);
+                fast_backw.num_indep++;
                 backup.push_back(Lit(*fast_backw.test_indic, false));
                 for(uint32_t i = splice_into; i < fast_backw._assumptions->size(); i++) {
                     const auto x = fast_backw._assumptions->at(i);

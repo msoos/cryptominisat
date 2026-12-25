@@ -44,8 +44,8 @@ inline Lit orc_to_lit(int x) {
 }
 
 #ifdef USE_CADIBACK
-// The irredundant clauses in cadiback's format: each clause 0-terminated.
-static void build_cadiback_cnf(Solver* s, vector<int>& cnf, uint64_t& num_lits) {
+// The irredundant clauses in cadiback's format: each clause 0-terminated. ids: if not null, their IDs
+static void build_cadiback_cnf(Solver* s, vector<int>& cnf, uint64_t& num_lits, vector<int32_t>* ids) {
     cnf.clear();
     num_lits = 0;
     for(auto const& off: s->long_irred_cls) {
@@ -55,6 +55,7 @@ static void build_cadiback_cnf(Solver* s, vector<int>& cnf, uint64_t& num_lits) 
             cnf.push_back(s->PICOLIT(l1));
         }
         cnf.push_back(0);
+        if (ids) ids->push_back(cl->stats.id);
     }
     for(uint32_t i = 0; i < s->nVars()*2; i++) {
         Lit l1 = Lit::toLit(i);
@@ -67,13 +68,63 @@ static void build_cadiback_cnf(Solver* s, vector<int>& cnf, uint64_t& num_lits) 
             cnf.push_back(s->PICOLIT(l1));
             cnf.push_back(s->PICOLIT(l2));
             cnf.push_back(0);
+            if (ids) ids->push_back(w.get_id());
         }
     }
     for(uint32_t i = 0; i < s->nVars(); i++) {
         if (s->value(i) == l_Undef) continue;
         cnf.push_back(s->PICOLIT(Lit(i, s->value(i) == l_False)));
         cnf.push_back(0);
+        if (ids) ids->push_back(s->unit_cl_IDs[i]);
     }
+}
+
+// Every clause that CaDiCaL derives goes to our log, with our IDs
+class CadiBackLog : public CadiBack::Proof {
+public:
+    CadiBackLog(Frat& _frat, int32_t& _clause_id) : frat(_frat), clause_id(_clause_id) {}
+    void input(const int64_t id, const size_t nth) override { set(id, inputs.at(nth)); }
+    void derived(const int64_t id, const vector<int>& cl, const vector<int64_t>& chain) override {
+        lits.clear();
+        for(const int l: cl) lits.push_back(Lit(std::abs(l)-1, l < 0));
+        frat << add << lemmacl << ++clause_id << lits << fratchain;
+        for(const int64_t h: chain) frat << ours(h);
+        frat << fin;
+        set(id, clause_id);
+    }
+    int32_t ours(const int64_t id) const { return ids.at(id); }
+
+    vector<int32_t> inputs; // our IDs of the clauses in cnf
+
+private:
+    void set(const int64_t id, const int32_t our_id) {
+        if ((size_t)id >= ids.size()) ids.resize(id+1, 0);
+        ids[id] = our_id;
+    }
+    Frat& frat;
+    int32_t& clause_id;
+    vector<int32_t> ids; // by the ID of CaDiCaL
+    vector<Lit> lits;
+};
+
+// With a proof, the IDs of what cadiback returned
+struct BackboneIDs {
+    const CadiBackLog* log = nullptr;
+    CadiBack::ProofIDs ids;
+
+    const vector<int32_t>* hint(const int64_t id) {
+        if (!log || !id) return nullptr;
+        tmp = {log->ours(id)};
+        return &tmp;
+    }
+
+private:
+    vector<int32_t> tmp;
+};
+
+static void add_implied(Solver* solver, const vector<Lit>& lits, const bool red, const vector<int32_t>* hint) {
+    [[maybe_unused]] const auto ret = solver->add_clause_int(lits, red, nullptr, true, nullptr, true, lit_Undef, false, false, hint);
+    assert(ret == nullptr);
 }
 
 static vector<vector<sspp::Lit>> build_ccnr_cls(Solver* s) {
@@ -211,33 +262,28 @@ static vector<int> ccnr_drop_cands(Solver* solver, uint64_t& num_cls) {
     return drop_cands;
 }
 
-static bool add_backbone_units(Solver* solver, const vector<int>& learned_units) {
-    vector<Lit> tmp;
-    for(const auto& l: learned_units) {
+static bool add_backbone_units(Solver* solver, const vector<int>& learned_units, BackboneIDs& ids) {
+    for(size_t i = 0; i < learned_units.size(); i++) {
+        const int l = learned_units[i];
         if (l == 0) continue;
         const Lit lit = Lit(abs(l)-1, l < 0);
         if (solver->value(lit.var()) != l_Undef) continue;
         if (solver->var_data[lit.var()].removed != Removed::none) continue;
-        tmp.clear();
-        tmp.push_back(lit);
-        solver->add_clause_int(tmp);
+        add_implied(solver, {lit}, false, ids.log ? ids.hint(ids.ids.backbone[i]) : nullptr);
         if (!solver->okay()) return false;
     }
     return true;
 }
 
-static uint32_t add_backbone_eq_lits(Solver* solver, const vector<pair<int, int>>& eqLits) {
+static uint32_t add_backbone_eq_lits(Solver* solver, const vector<pair<int, int>>& eqLits, BackboneIDs& ids) {
     uint32_t num_eq_added = 0;
-    vector<Lit> tmp;
-    for(const auto& p: eqLits) {
+    for(size_t i = 0; i < eqLits.size(); i++) {
+        const auto& p = eqLits[i];
+        const auto id = ids.log ? ids.ids.eqlits[i] : pair<int64_t, int64_t>();
         const Lit lit1 = Lit(abs(p.first)-1, p.first < 0);
         const Lit lit2 = Lit(abs(p.second)-1, p.second < 0);
-        tmp = {~lit1, lit2};
-        auto ret = solver->add_clause_int(tmp, true);
-        assert(ret == nullptr);
-        tmp = {lit1, ~lit2};
-        ret = solver->add_clause_int(tmp, true);
-        assert(ret == nullptr);
+        add_implied(solver, {~lit1, lit2}, true, ids.hint(id.first));
+        add_implied(solver, {lit1, ~lit2}, true, ids.hint(id.second));
         verb_print(4, "[backbone-simpl] added eq clause: " << lit1 << " = " << lit2);
         num_eq_added++;
     }
@@ -245,16 +291,17 @@ static uint32_t add_backbone_eq_lits(Solver* solver, const vector<pair<int, int>
 }
 
 // Stops early if a clause makes us UNSAT, so the caller must re-check okay().
-static uint32_t add_backbone_bins(Solver* solver, const vector<int>& learned_bins) {
+static uint32_t add_backbone_bins(Solver* solver, const vector<int>& learned_bins, BackboneIDs& ids) {
     uint32_t num_bins_added = 0;
     vector<Lit> tmp;
     bool ignore = false;
+    size_t at = 0;
     for(const auto& l: learned_bins) {
         if (l == 0) {
+            const auto hint = ids.log ? ids.hint(ids.ids.red_cls[at++]) : nullptr;
             if (!ignore) {
                 assert(tmp.size() == 2);
-                auto ret = solver->add_clause_int(tmp, true);
-                assert(ret == nullptr);
+                add_implied(solver, tmp, true, hint);
                 num_bins_added++;
                 if (!solver->okay()) return num_bins_added;
             }
@@ -288,7 +335,11 @@ bool Solver::backbone_simpl(int64_t orig_max_confl, bool /*cmsgen*/,
 
     vector<int> cnf;
     uint64_t num_lits = 0;
-    build_cadiback_cnf(this, cnf, num_lits);
+    CadiBackLog log(*frat, clause_id);
+    BackboneIDs ids;
+    const bool logged = frat->enabled() && frat->del_reasons_enabled();
+    if (logged) ids.log = &log;
+    build_cadiback_cnf(this, cnf, num_lits, logged ? &log.inputs : nullptr);
     const double build_time = cpu_time() - my_time;
 
     uint64_t num_cls = 0;
@@ -303,20 +354,28 @@ bool Solver::backbone_simpl(int64_t orig_max_confl, bool /*cmsgen*/,
     vector<pair<int, int>> eqLits;
     bool backbone_limit_hit = false;
     const double cadiback_start_time = cpu_time();
-    int res = CadiBack::doit(cnf, std::max(0, conf.verbosity-1), drop_cands, learned_units, learned_bins, eqLits,
-        orig_max_confl, &backbone_limit_hit, conf.prefix);
+    const int verb = std::max(0, conf.verbosity-1);
+    const int res = logged ?
+        CadiBack::doit(cnf, verb, drop_cands, learned_units, learned_bins, eqLits,
+            orig_max_confl, &backbone_limit_hit, conf.prefix, log, ids.ids) :
+        CadiBack::doit(cnf, verb, drop_cands, learned_units, learned_bins, eqLits,
+            orig_max_confl, &backbone_limit_hit, conf.prefix);
     const double cadiback_time = cpu_time() - cadiback_start_time;
     uint32_t num_units = trail_size();
     uint32_t num_bins_added = 0;
     uint32_t num_eq_added = 0;
     if (res == 10) {
-        if (add_backbone_units(this, learned_units)) {
-            num_eq_added = add_backbone_eq_lits(this, eqLits);
-            num_bins_added = add_backbone_bins(this, learned_bins);
+        if (add_backbone_units(this, learned_units, ids)) {
+            num_eq_added = add_backbone_eq_lits(this, eqLits, ids);
+            num_bins_added = add_backbone_bins(this, learned_bins, ids);
             if (okay() && !backbone_limit_hit) backbone_done = true;
         }
     } else if (res != 0) {
         // res == 20 means UNSAT, res == 0 means limit hit (not an error)
+        *frat << add << ++clause_id;
+        if (const auto hint = ids.hint(ids.ids.empty)) *frat << fratchain << *hint;
+        *frat << fin;
+        set_unsat_cl_id(clause_id);
         ok = false;
     }
     // The T-s below are disjoint, and add up to the total T

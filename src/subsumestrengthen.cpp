@@ -50,7 +50,7 @@ Sub0Ret SubsumeStrengthen::backw_sub_with_long(const ClOffset offset)
     assert(!cl.get_removed());
     assert(!cl.freed());
 
-    Sub0Ret ret = subsume_and_unlink( offset , cl , cl.abst);
+    Sub0Ret ret = subsume_and_unlink( offset , cl , cl.abst, cl.stats.id);
 
     //If irred is subsumed by redundant, make the redundant into irred
     if (cl.red() && ret.subsumedIrred) {
@@ -72,6 +72,7 @@ template Sub0Ret SubsumeStrengthen::subsume_and_unlink(
     const ClOffset offset
     , const vector<Lit>& ps
     , const cl_abst_type abs
+    , const int32_t id
 );
 
 /**
@@ -82,6 +83,7 @@ Sub0Ret SubsumeStrengthen::subsume_and_unlink(
     const ClOffset offset
     , const T& ps
     , const cl_abst_type abs
+    , const int32_t id
 ) {
     Sub0Ret ret;
 
@@ -109,7 +111,7 @@ Sub0Ret SubsumeStrengthen::subsume_and_unlink(
         #endif
 
         ret.subsumedIrred |= !tmpcl->red();
-        simplifier->unlink_clause(off, true, false, true);
+        simplifier->unlink_clause(off, true, false, true, {id});
         ret.numSubsumed++;
 
         //If we are waaay over time, just exit
@@ -167,7 +169,7 @@ bool SubsumeStrengthen::backw_sub_str_with_long(
             #endif
 
             //this will handle touching all vars for elim re-calc
-            simplifier->unlink_clause(offset2, true, false, true);
+            simplifier->unlink_clause(offset2, true, false, true, {cl.stats.id});
             ret_sub_str.sub++;
         } else { //Strengthen
             const vector<int32_t> h = {cl.stats.id, cl2.stats.id};
@@ -616,10 +618,14 @@ size_t SubsumeStrengthen::mem_used() const
     return b;
 }
 
-void SubsumeStrengthen::remove_binary_cl(const OccurClause& cl)
+void SubsumeStrengthen::remove_binary_cl(const OccurClause& cl, std::initializer_list<int32_t> implied_by)
 {
     solver->detach_bin_clause(cl.lit, cl.ws.lit2(), cl.ws.red(), cl.ws.get_id());
-    (*solver->frat) << del << cl.ws.get_id() << cl.lit << cl.ws.lit2() << fin;
+    if (solver->frat->enabled()) {
+        (*solver->frat) << del << (cl.ws.red() ? redcl : irredcl) << cl.ws.get_id() << cl.lit << cl.ws.lit2() << fratchain;
+        for (const auto& id: implied_by) if (id != 0) *solver->frat << id;
+        (*solver->frat) << fin;
+    }
     if (!cl.ws.red()) {
         simplifier->n_occurs[cl.lit.toInt()]--;
         simplifier->n_occurs[cl.ws.lit2().toInt()]--;
@@ -671,7 +677,8 @@ bool SubsumeStrengthen::backw_sub_str_with_impl(
             if (subs_lits[j] == lit_Undef) { //subsume
                 //a duplicate bin may BE our impl -- keep it, later hints use impl_id
                 if (subs[j].ws.get_id() == impl_id) continue;
-                remove_binary_cl(subs[j]);
+                if (!subs[j].ws.red()) ret_sub_str.subsumedIrred = true;
+                remove_binary_cl(subs[j], {impl_id});
             } else { //strengthen: the resolvent is the unit subs_lits[j]
                 lbool val = solver->value(subs_lits[j]);
                 const int32_t ID = ++solver->clause_id;
@@ -704,7 +711,7 @@ bool SubsumeStrengthen::backw_sub_str_with_impl(
                 //this binary is definitely satisfied
                 solver->detach_bin_clause(
                     subs[j].lit, subs[j].ws.lit2(), subs[j].ws.red(), subs[j].ws.get_id());
-                (*solver->frat) << del << subs[j].ws.get_id() << subs[j].lit << subs[j].ws.lit2() << fin;
+                (*solver->frat) << del << (subs[j].ws.red() ? redcl : irredcl) << subs[j].ws.get_id() << subs[j].lit << subs[j].ws.lit2() << fin;
                 if (!subs[j].ws.red()) {
                     simplifier->n_occurs[subs[j].lit.toInt()]--;
                     simplifier->n_occurs[subs[j].ws.lit2().toInt()]--;
@@ -728,7 +735,7 @@ bool SubsumeStrengthen::backw_sub_str_with_impl(
         if (subs_lits[j] == lit_Undef) {  //Subsume
             if (!cl2.red()) ret_sub_str.subsumedIrred = true;
 
-            simplifier->unlink_clause(offset2, true, false, true);
+            simplifier->unlink_clause(offset2, true, false, true, {impl_id});
             ret_sub_str.sub++;
         } else { //Strengthen
             const vector<int32_t> h = {impl_id, cl2.stats.id};

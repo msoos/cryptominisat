@@ -67,7 +67,7 @@ void SubsumeImplicit::try_subsume_bin(
             solver->mark_elim_cand(lit);
             solver->mark_elim_cand(i->lit2());
         }
-        (*solver->frat) << del << i->get_id() << lit << i->lit2() << fin;
+        (*solver->frat) << del << (i->red() ? redcl : irredcl) << i->get_id() << lit << i->lit2() << fratchain << lastBin->get_id() << fin;
 
         return;
     } else {

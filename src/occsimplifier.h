@@ -283,6 +283,7 @@ public:
         , bool frat = true
         , bool allow_empty_watch = false
         , bool only_set_is_removed = false
+        , std::initializer_list<int32_t> implied_by = {} //IDs, for the proof
     );
     void free_clauses_to_free();
     void promote_red_to_irred(Clause& cl);
@@ -347,6 +348,7 @@ private:
 
     //Temporaries
     vector<Lit>     dummy;       ///<Used by merge()
+    vector<Lit> resolvent; ///< Buffer of resolve_clauses(), only grows
 
     //Time Limits
     uint64_t clause_lits_added;
@@ -645,16 +647,10 @@ private:
     bool resolve_clauses(
         const Watched& ps
         , const Watched& qs
-        , const Lit& noPosLit
+        , const Lit noPosLit
     );
-    void add_pos_lits_to_dummy_and_seen(
-        const Watched& ps
-        , const Lit& pos_lit
-    );
-    bool add_neg_lits_to_dummy_and_seen(
-        const Watched& qs
-        , const Lit& pos_lit
-    );
+    uint32_t add_pos_lits_to_resolvent_and_seen(const Watched& ps, Lit pos_lit);
+    bool add_neg_lits_to_resolvent_and_seen(const Watched& qs, Lit pos_lit, uint32_t& size);
     bool eliminate_vars();
     void eliminate_empty_resolvent_vars();
     void eliminate_xor_vars();
@@ -671,6 +667,9 @@ private:
     vector<ElimedClauses> elimed_cls; ///<maps var(outer!!) to postion in elimedClauses
     vector<uint32_t> blk_var_to_cls; //< indexed by OUTER var
     vector<int32_t> newly_elimed_cls_IDs; // temporary storage for newly elimed cls' IDs
+    vector<std::pair<int32_t, int32_t>> resolvent_of; // parent, resolvent. Of one variable, for the proof
+    int32_t true_unit_id(const vector<Lit>& lits) const;
+    void weaken_with_resolvents(size_t first_elimed);
     bool elimed_map_built = false;
     void build_elimed_map();
     void clean_elimed_cls();

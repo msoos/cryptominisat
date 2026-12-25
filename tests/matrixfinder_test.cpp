@@ -22,10 +22,13 @@ THE SOFTWARE.
 
 #include "gtest/gtest.h"
 
+#include <random>
+
 #include <set>
 using std::set;
 
 #include "src/solver.h"
+#include "src/gaussian.h"
 #include "src/matrixfinder.h"
 #include "src/solverconf.h"
 using namespace CMSat;
@@ -141,6 +144,57 @@ TEST_F(gauss, separate_3)
     mf->find_matrices(can_detach);
 
     EXPECT_EQ(s->gmatrices.size(), 3);
+}
+
+struct SolverWithAttach : public Solver {
+    using Solver::Solver;
+    using PropEngine::attach_xor_clause;
+};
+
+//A plain XOR that conflicts must not stop the matrix from finishing its update
+TEST(gauss_plain_xor, conflict_keeps_matrix_right)
+{
+    std::mt19937 rnd(1);
+    int conflicts = 0;
+    for (int round = 0; round < 200; round++) {
+        std::atomic<bool> must_inter(false);
+        SolverConf conf;
+        SolverWithAttach s(&conf, &must_inter);
+        s.new_vars(30);
+        s.conf.gaussconf.min_gauss_xor_clauses = 0;
+        s.conf.gaussconf.min_matrix_rows = 2;
+        const auto rnd_xor = [&]() {
+            set<uint32_t> vs;
+            while (vs.size() < 4) vs.insert(rnd() % 30);
+            return Xor(vector<uint32_t>(vs.begin(), vs.end()), rnd() % 2);
+        };
+        for (int i = 0; i < 12; i++) s.xorclauses.push_back(rnd_xor());
+        s.xorclauses_updated = true;
+        MatrixFinder mf(&s);
+        bool can_detach;
+        if (!mf.find_matrices(can_detach) || !s.init_all_matrices()) continue;
+        if (!s.propagate<false>().isnullptr() || s.trail_size() != 0) continue;
+        for (int i = 0; i < 12; i++) {
+            s.xorclauses.push_back(rnd_xor());
+            s.attach_xor_clause(s.xorclauses.size()-1);
+        }
+
+        for (int k = 0; k < 20; k++) {
+            bool ok = true;
+            while (ok) {
+                vector<uint32_t> unset;
+                for (uint32_t v = 0; v < s.nVars(); v++) if (s.value(v) == l_Undef) unset.push_back(v);
+                if (unset.empty()) break;
+                s.new_decision_level();
+                s.enqueue<false>(Lit(unset[rnd() % unset.size()], rnd() % 2));
+                ok = s.propagate<false>().isnullptr();
+            }
+            conflicts += !ok;
+            s.cancel_until(0);
+            for (auto& g: s.gmatrices) g->check_invariants();
+        }
+    }
+    EXPECT_GT(conflicts, 1000);
 }
 
 int main(int argc, char **argv) {

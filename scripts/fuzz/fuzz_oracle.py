@@ -23,6 +23,7 @@ import os
 import sys
 import time
 import random
+import re
 import argparse
 import tempfile
 import signal
@@ -79,6 +80,11 @@ def auto_find_binaries(args):
             print("ERROR: Cannot find 'assump_fuzz_oracle' binary. Build it with: make assump_fuzz_oracle")
             print("Searched in:", search)
             sys.exit(1)
+
+    if args.cake is None:
+        args.cake = find_binary("cake_xlrup", [script_dir])
+        if args.cake is None:
+            print("WARNING: no cake_xlrup next to this script, the proofs of UNSAT are not checked")
 
     return args
 
@@ -147,6 +153,14 @@ def parse_oracle_output(output):
             continue
 
     return result, solution
+
+
+def check_proof(cake, cnf_path, proof_path, timeout):
+    """Check the proof of UNSAT with the verified checker. True, False, or None if it timed out."""
+    out, _, timed_out = run_solver(cake, proof_path, timeout, ["--no-binary", cnf_path])
+    if timed_out:
+        return None, out
+    return "s VERIFIED UNSAT" in out, out
 
 
 def parse_cms_output(output):
@@ -242,6 +256,7 @@ def fuzz_one(args, test_num, seed, counters):
     # Create temp file for CNF
     fd, cnf_path = tempfile.mkstemp(suffix=".cnf", prefix="oracle_fuzz_")
     os.close(fd)
+    proof_path = cnf_path + ".xlrup"
 
     try:
         # Generate CNF
@@ -276,6 +291,10 @@ def fuzz_one(args, test_num, seed, counters):
             "--restart-factor",    str(ps["restart"]),
         ]
         oracle_args = ["-v", oracle_verb, "--vivify", str(vivify)] + cutoff_args
+        # Half of the runs, so that it is also tested without. Vivify has no proof
+        with_proof = not vivify and rng.random() < 0.5
+        if with_proof:
+            oracle_args += ["--proof", proof_path]
         if verbose:
             print("  Running oracle (vivify=%d)..." % vivify)
         oracle_out, oracle_rc, oracle_timeout = run_solver(
@@ -342,7 +361,8 @@ def fuzz_one(args, test_num, seed, counters):
                 ["-k", str(assump_k), "-v", "2", "-s", str(seed),
                  "--vivify", str(vivify),
                  "--sparsify-mode", str(sparsify_mode),
-                 "--sparsify-cumulative", str(cumulative)] + cutoff_args)
+                 "--sparsify-cumulative", str(cumulative),
+                 "--check-proof", str(int(with_proof))] + cutoff_args)
 
             if assump_timeout:
                 if verbose:
@@ -353,8 +373,8 @@ def fuzz_one(args, test_num, seed, counters):
                 print(assump_out)
                 saved = save_failing_cnf(cnf_path, test_num, seed)
                 print("CNF saved to:", saved)
-                print("To reproduce directly: %s -k %d -s %d -v 2 --sparsify-mode %d %s" % (
-                    args.assump_fuzz, assump_k, seed, sparsify_mode, saved))
+                print("To reproduce directly: %s -k %d -s %d -v 2 --vivify %d --sparsify-mode %d --sparsify-cumulative %d --check-proof %d %s %s" % (
+                    args.assump_fuzz, assump_k, seed, vivify, sparsify_mode, cumulative, with_proof, " ".join(cutoff_args), saved))
                 return False
             else:
                 # DEBUG: dump sparsify-mode output lines to confirm exercise
@@ -363,8 +383,11 @@ def fuzz_one(args, test_num, seed, counters):
                         print("  " + line)
                 # Parse SAT/UNSAT/UNKNOWN counts from assump_fuzz output
                 for line in assump_out.split("\n"):
+                    m = re.match(r'c Proofs checked: learnt=(\d+) unsat=(\d+)', line)
+                    if m:
+                        counters["learnt_proofs"] += int(m.group(1))
+                        counters["assump_proofs"] += int(m.group(2))
                     if line.startswith("c Results:") or line.startswith("c [sparsify-mode] Results:"):
-                        import re
                         m = re.search(r'SAT=(\d+)\s+UNSAT=(\d+)\s+UNKNOWN=(\d+)', line)
                         if m:
                             counters["assump_sat"] += int(m.group(1))
@@ -377,6 +400,19 @@ def fuzz_one(args, test_num, seed, counters):
 
         # If UNSAT: cross-check with CryptoMiniSat
         if oracle_result == "UNSAT":
+            if with_proof and args.cake:
+                proof_ok, cake_out = check_proof(args.cake, cnf_path, proof_path, args.tlimit)
+                if proof_ok is False:
+                    print("BUG: the proof of UNSAT is not accepted!")
+                    saved = save_failing_cnf(cnf_path, test_num, seed)
+                    print("CNF saved to:", saved)
+                    print("To reproduce directly: %s %s %s" % (args.oracle, " ".join(oracle_args), saved))
+                    print("Checker output:")
+                    print(cake_out)
+                    return False
+                if proof_ok:
+                    counters["proofs"] += 1
+
             if verbose:
                 print("  Cross-checking UNSAT with CryptoMiniSat...")
 
@@ -416,10 +452,11 @@ def fuzz_one(args, test_num, seed, counters):
         return True
 
     finally:
-        try:
-            os.unlink(cnf_path)
-        except OSError:
-            pass
+        for path in (cnf_path, proof_path):
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
 
 
 def main():
@@ -442,6 +479,8 @@ def main():
                         help="Path to cnf-fuzz-biere binary (auto-detected if not given)")
     parser.add_argument("--assump-fuzz", type=str, default=None, dest="assump_fuzz",
                         help="Path to assump_fuzz_oracle binary (auto-detected if not given)")
+    parser.add_argument("--cake", type=str, default=None,
+                        help="Path to the proof checker cake_xlrup (default: next to this script)")
     parser.add_argument("--force-sparsify", type=int, default=None,
                         help="Force --sparsify-mode to 0 or 1 (default: random 50/50)")
     parser.add_argument("--force-vivify", type=int, default=None,
@@ -471,7 +510,8 @@ def main():
 
     test_num = 0
     counters = {"sat": 0, "unsat": 0, "unknown": 0, "timeout": 0,
-                 "assump_sat": 0, "assump_unsat": 0, "assump_unknown": 0}
+                 "assump_sat": 0, "assump_unsat": 0, "assump_unknown": 0,
+                 "proofs": 0, "learnt_proofs": 0, "assump_proofs": 0}
     start_time = time.time()
 
     try:
@@ -486,9 +526,10 @@ def main():
                 a_sat = counters["assump_sat"]
                 a_unsat = counters["assump_unsat"]
                 a_unk = counters["assump_unknown"]
-                print("\rTest %d | seed %d | SAT:%d UNSAT:%d skip:%d | assump S:%d U:%d ?:%d | %.0fs"
+                print("\rTest %d | seed %d | SAT:%d UNSAT:%d skip:%d | assump S:%d U:%d ?:%d | proofs UNSAT:%d assump:%d learnt:%d | %.0fs"
                       % (test_num, seed, counters["sat"], counters["unsat"],
-                         skip, a_sat, a_unsat, a_unk, elapsed),
+                         skip, a_sat, a_unsat, a_unk, counters["proofs"],
+                         counters["assump_proofs"], counters["learnt_proofs"], elapsed),
                       end="", flush=True)
             else:
                 print("Test %d (seed %d):" % (test_num, seed))

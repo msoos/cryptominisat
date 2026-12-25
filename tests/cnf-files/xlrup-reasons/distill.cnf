@@ -1,0 +1,9 @@
+c Clauses 2 and 3 imply clause 1 by propagation
+c RUN: %solver --verb 0 --presimp 1 --preschedule "distill-cls-onlyrem" --xlrup 3 %s %t
+c RUN: cat %t | %OutputCheck %s
+p cnf 6 4
+1 2 3 0
+1 5 0
+-5 2 3 0
+-1 -2 6 0
+c CHECK: ^1 d 1 0 (2 3|3 2) 0$

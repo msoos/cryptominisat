@@ -353,7 +353,7 @@ void Sweeper::clear_core(uint32_t which)
     if (fr && solver->okay()) {
         for (const auto& pc : cr) {
             if (pc.learned && pc.lits.size() > 1 && pc.cms_id != 0)
-                *solver->frat << del << pc.cms_id << pc.lits << fin;
+                *solver->frat << del << redcl << pc.cms_id << pc.lits << fin;
         }
     }
     cr.clear();

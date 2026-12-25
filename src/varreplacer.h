@@ -255,6 +255,7 @@ class VarReplacer
             return l.sign() ? eqbin_ids[l.var()].second : eqbin_ids[l.var()].first;
         }
         vector<int32_t> tmp_upd_eqbins; ///< eqbins of the lits replaced in the current clause
+        vector<int32_t> tmp_upd_eqbins_back; ///< the same, for the other direction
 
         //Stats
         uint64_t replacedVars = 0; ///<Num vars replaced during var-replacement

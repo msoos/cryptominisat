@@ -280,7 +280,7 @@ void Main::add_supported_options() {
         .flag()
         .help("Print version information");
     opt("--xlrup", xlrup_mode,
-        "Encoding of the XLRUP proof, checkable directly by cake_xlrup. 1 = text (cake_xlrup --no-binary), 2 = binary [1..2]")
+        "Encoding of the XLRUP proof, checkable directly by cake_xlrup. 1 = text (cake_xlrup --no-binary), 2 = binary, 3 = text, with the reason of each deletion, not for cake_xlrup [1..3]")
         .metavar("{1,2}");
     program.add_argument("--maxtime")
         .help("Stop solving after this much time (s)")
@@ -477,8 +477,8 @@ void Main::parseCommandLine() {
 
     add_supported_options();
     check_options_correctness();
-    if (xlrup_mode != 1 && xlrup_mode != 2) {
-        cerr << "ERROR: --xlrup must be 1 (text) or 2 (binary)" << endl;
+    if (xlrup_mode < 1 || xlrup_mode > 3) {
+        cerr << "ERROR: --xlrup must be 1 (text), 2 (binary) or 3 (text, with reasons of deletions)" << endl;
         exit(-1);
     }
 
@@ -513,7 +513,8 @@ int Main::solve()
     solver = new SATSolver((void*)&conf);
     solverToInterrupt = solver;
     if (fratf) {
-        solver->set_xlrup(fratf, xlrup_mode == 2);
+        if (xlrup_mode == 3) solver->set_xlrup_del_reasons(fratf);
+        else solver->set_xlrup(fratf, xlrup_mode == 2);
     }
     if (program.is_used("maxtime")) solver->set_max_time(program.get<double>("maxtime"));
     if (program.is_used("maxconfl")) solver->set_max_confl(program.get<uint64_t>("maxconfl"));

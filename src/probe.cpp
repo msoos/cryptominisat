@@ -206,8 +206,8 @@ template<bool bin_only> bool Solver::probe_inter(const Lit l, uint32_t& min_prop
                 } else {
                     enqueue<true>(bp_lit);
                 }
-                *solver->frat << del << c1 << ~l << bp_lit << fin;
-                *solver->frat << del << c2 << l << bp_lit << fin;
+                *solver->frat << del << redcl << c1 << ~l << bp_lit << fin;
+                *solver->frat << del << redcl << c2 << l << bp_lit << fin;
             }
         } else {
             //First we must propagate all the enqueued facts
