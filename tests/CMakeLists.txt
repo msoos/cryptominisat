@@ -39,6 +39,8 @@ add_subdirectory(${PROJECT_SOURCE_DIR}/tests/cnf-files)
 # Needed for fuzz-testing
 add_subdirectory(${PROJECT_SOURCE_DIR}/utils/cnf-utils cnf-utils)
 add_subdirectory(${PROJECT_SOURCE_DIR}/utils/sha1-sat sha1-sat)
+# it uses std::random_shuffle, which libc++ only has before C++17
+set_target_properties(sha1-gen PROPERTIES CXX_STANDARD 14)
 add_subdirectory(${PROJECT_SOURCE_DIR}/utils/minisat minisat)
 
 add_sanitize_flags()
