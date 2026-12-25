@@ -264,13 +264,8 @@ PropBy PropEngine::gauss_jordan_elim(const Lit p, const uint32_t curr_level)
         }
     }
 
-    if (confl != PropBy()) {
-        for (uint32_t m = 0; m < touched_matrices_gje.size(); m++)
-            gqueuedata[touched_matrices_gje[m]].touched_this_call = false;
-        touched_matrices_gje.clear();
-        return confl;
-    }
-
+    //Even if a plain XOR conflicted: find_truths() has already changed the
+    //responsible var of these rows
     for (uint32_t m = 0; m < touched_matrices_gje.size(); m++) {
         const uint32_t g = touched_matrices_gje[m];
         GaussQData& gqd = gqueuedata[g];
@@ -280,7 +275,8 @@ PropBy PropEngine::gauss_jordan_elim(const Lit p, const uint32_t curr_level)
         }
     }
 
-    PropBy result;
+    PropBy result = confl;
+    if (confl != PropBy()) goto done;
     for (uint32_t m = 0; m < touched_matrices_gje.size(); m++) {
         GaussQData& gqd = gqueuedata[touched_matrices_gje[m]];
 
