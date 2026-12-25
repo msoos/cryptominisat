@@ -281,7 +281,7 @@ void Main::add_supported_options() {
         .help("Print version information");
     opt("--xlrup", xlrup_mode,
         "Encoding of the XLRUP proof, checkable directly by cake_xlrup. 1 = text (cake_xlrup --no-binary), 2 = binary, 3 = text, with the reason of each deletion, not for cake_xlrup [1..3]")
-        .metavar("{1,2}");
+        .metavar("{1,2,3}");
     program.add_argument("--maxtime")
         .help("Stop solving after this much time (s)")
         .scan<'g', double>();
