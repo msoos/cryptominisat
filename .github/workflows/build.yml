@@ -8,7 +8,6 @@ on:
 
 jobs:
   test:
-    if: github.head_ref != 'develop-certify'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -63,7 +62,6 @@ jobs:
       run: ctest --test-dir build --output-on-failure --no-tests=error --parallel 4
 
   build:
-    if: github.head_ref != 'develop-certify'
     runs-on: ${{ matrix.os }}
     env:
       COMPILER_LAUNCHER: ${{ matrix.os != 'macos-15-intel' && 'ccache' || '' }}

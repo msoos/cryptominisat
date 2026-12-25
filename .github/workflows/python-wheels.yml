@@ -11,7 +11,6 @@ on:
 
 jobs:
   build_wheels:
-    if: github.head_ref != 'develop-certify'
     name: Wheels on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     strategy:
@@ -89,7 +88,6 @@ jobs:
           path: wheelhouse/*.whl
 
   build_sdist:
-    if: github.head_ref != 'develop-certify'
     name: Source package
     runs-on: ubuntu-latest
     steps:
