@@ -1,5 +1,6 @@
 c A binary implied by the others
-c RUN: %solver --verb 0 --presimp 1 --preschedule "distill-bins" --xlrup 3 %s %t
+c 30 rounds: the order is random, and std::shuffle differs between standard libraries
+c RUN: %solver --verb 0 --presimp 1 --preschedule "distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins" --xlrup 3 %s %t
 c RUN: cat %t | %OutputCheck %s
 p cnf 6 6
 -1 4 0

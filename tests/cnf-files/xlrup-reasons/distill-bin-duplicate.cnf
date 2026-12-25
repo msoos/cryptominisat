@@ -1,8 +1,11 @@
 c Without the first binary, 4 alone gives a conflict
-c RUN: %solver --verb 0 --presimp 1 --preschedule "distill-bins" --xlrup 3 %s %t
+c 30 rounds: the order is random, and std::shuffle differs between standard libraries
+c RUN: %solver --verb 0 --presimp 1 --preschedule "distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins, distill-bins" --xlrup 3 %s %t
 c RUN: cat %t | %OutputCheck %s
 p cnf 10 3
 -4 -6 0
 -4 -6 0
 -4 6 0
-c CHECK: ^1 d 1 0( [23])+ 0$
+c CHECK-NOT: ^[0-9]+ d [0-9]+ 0 0$
+c CHECK: ^[12] d [12] 0( [1-4])+ 0$
+c CHECK-NOT: ^[0-9]+ d [0-9]+ 0 0$
