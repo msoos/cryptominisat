@@ -462,7 +462,7 @@ else()
         else()
             FetchContent_Declare(cadical
                 GIT_REPOSITORY https://github.com/meelgroup/cadical
-                GIT_TAG        master
+                GIT_TAG        rel-3.0.1-meel.2
                 GIT_SHALLOW    TRUE)
             FetchContent_MakeAvailable(cadical)
             message(STATUS "CaDiCaL: fetched from GitHub")
