@@ -1548,6 +1548,7 @@ lbool Searcher::search()
 
     //Stats reset & update
     stats.num_restarts++;
+    if (fast_backw.fast_backw_on) print_fast_backw_progress();
     restarts_in_mode[rst.stable]++;
     hist.clear();
     hist.reset_glueHist_size(conf.short_term_history_size);
@@ -3786,6 +3787,24 @@ void Searcher::create_new_fast_backw_assumption()
     fast_backw._assumptions->push_back(l2);
 }
 
+void Searcher::print_fast_backw_progress()
+{
+    if (!fast_backw.verb) return;
+    const double t = cpu_time();
+    if (fast_backw.start_time == 0) fast_backw.start_time = fast_backw.last_print_time = t;
+    if (t < fast_backw.last_print_time + 5) return;
+    fast_backw.last_print_time = t;
+    cout << conf.prefix << "[fast-backw]"
+        << " left: " << fast_backw._assumptions->size() - fast_backw.indep_vars->size()
+        << " dep: " << fast_backw.num_dep
+        << " indep: " << fast_backw.num_indep
+        << " out-of-confl: " << fast_backw.indep_because_ran_out_of_confl
+        << " confl: " << sum_conflicts
+        << " rst: " << stats.num_restarts
+        << " T: " << std::setprecision(2) << std::fixed << t - fast_backw.start_time
+        << endl;
+}
+
 lbool Searcher::new_decision_fast_backw()
 {
     Lit next = lit_Undef;
@@ -3805,6 +3824,7 @@ lbool Searcher::new_decision_fast_backw()
             fast_backw._assumptions->pop_back();
             fast_backw._assumptions->pop_back();
             fast_backw.non_indep_vars->push_back(*fast_backw.test_var);
+            fast_backw.num_dep++;
 
             //We reached the bottom
             if (fast_backw._assumptions->size() == fast_backw.indep_vars->size()) {
@@ -3856,6 +3876,7 @@ lbool Searcher::new_decision_fast_backw()
                     backup.push_back(fast_backw._assumptions->at(i));
                 }
                 fast_backw.indep_vars->push_back(*fast_backw.test_var);
+                fast_backw.num_indep++;
                 backup.push_back(Lit(*fast_backw.test_indic, false));
                 for(uint32_t i = splice_into; i < fast_backw._assumptions->size(); i++) {
                     const auto x = fast_backw._assumptions->at(i);
