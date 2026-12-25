@@ -88,7 +88,7 @@ Simplified simplify(const vector<Cl>& cls, const int nvars, const bool reasons,
     return ret;
 }
 
-struct Checked { int reasons = 0, lemmas = 0, weakened = 0, redundant = 0, equivalences = 0; };
+struct Checked { int reasons = 0, lemmas = 0, weakened = 0, resolvents = 0, redundant = 0, equivalences = 0; };
 
 //Read from the end: what is left, the weakened clauses and the equivalences have to give back the input
 void check(const vector<Cl>& cls, const Simplified& simp, Checked& out)
@@ -141,7 +141,11 @@ void check(const vector<Cl>& cls, const Simplified& simp, Checked& out)
     };
     for (auto d = dels.rbegin(); d != dels.rend(); ++d) {
         if (d->kind == 'r') { out.redundant++; continue; }
-        if (d->kind == 'w') out.weakened++;
+        if (d->kind == 'w') {
+            out.weakened++;
+            for (const int id: d->implied_by) ASSERT_TRUE(known.count(id)) << "clause " << d->id << " needs resolvent " << id;
+            out.resolvents += d->implied_by.size();
+        }
         else if (d->kind == 'e') out.equivalences++;
         else {
             const Cl& cl = all.at(d->id);
@@ -196,6 +200,7 @@ TEST(del_reasons, give_back_the_input)
     }
     EXPECT_GT(sum.reasons, 1000);
     EXPECT_GT(sum.weakened, 1000);
+    EXPECT_GT(sum.resolvents, 1000);
     EXPECT_GT(sum.redundant, 100);
     EXPECT_GT(sum.equivalences, 10);
 }

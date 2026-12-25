@@ -2962,7 +2962,8 @@ void OccSimplifier::remove_by_frat_recently_elimed_clauses(size_t origElimedSize
             const Lit l = elimed_cls[i].at(at, elimed_cls_lits);
             if (l == lit_Undef) {
                 const int32_t id = newly_elimed_cls_IDs[at_ID++];
-                if (elimed_cls[i].is_xor) *solver->frat << delx << id << lits << fin;
+                if (id == 0) {} //weaken_with_resolvents() did it
+                else if (elimed_cls[i].is_xor) *solver->frat << delx << id << lits << fin;
                 else *solver->frat << weakencl << id << lits << fin;
                 lits.clear();
             } else {
@@ -4881,6 +4882,27 @@ bool OccSimplifier::all_occ_based_lit_rem()
     return solver->okay();
 }
 
+int32_t OccSimplifier::true_unit_id(const vector<Lit>& lits) const
+{
+    for(const Lit l: lits) if (solver->value(l) == l_True) return solver->unit_cl_IDs[l.var()];
+    return 0;
+}
+
+//Not at the end of the round, like the others: read from the end, a resolvent that is gone by then
+//would come back too late
+void OccSimplifier::weaken_with_resolvents(const size_t first_elimed)
+{
+    std::sort(resolvent_of.begin(), resolvent_of.end());
+    for(size_t i = first_elimed; i < newly_elimed_cls_IDs.size(); i++) {
+        int32_t& id = newly_elimed_cls_IDs[i];
+        *solver->frat << weakencl << id << fratchain;
+        for(auto it = std::lower_bound(resolvent_of.begin(), resolvent_of.end(), std::make_pair(id, 0));
+            it != resolvent_of.end() && it->first == id; ++it) *solver->frat << it->second;
+        *solver->frat << fin;
+        id = 0;
+    }
+}
+
 bool OccSimplifier::maybe_eliminate(const uint32_t var)
 {
     assert(solver->ok);
@@ -4908,18 +4930,28 @@ bool OccSimplifier::maybe_eliminate(const uint32_t var)
     print_var_eliminate_stat(lit);
 
     //Remove clauses
+    const bool log_resolvents = solver->frat->enabled() && solver->frat->del_reasons_enabled();
+    const size_t first_elimed = newly_elimed_cls_IDs.size();
     create_dummy_elimed_clause(lit);
     rem_cls_from_watch_due_to_varelim(lit);
     rem_cls_from_watch_due_to_varelim(~lit);
 
     //Add resolvents
+    resolvent_of.clear();
     while(!resolvents.empty()) {
-        if (!add_varelim_resolvent(resolvents.back_lits(), resolvents.back_stats(),
-                                   resolvents.back_hints())) goto end;
+        const auto parents = resolvents.back_hints();
+        const int32_t satisfied = log_resolvents ? true_unit_id(resolvents.back_lits()) : 0;
+        const int32_t last_id = solver->clause_id;
+        const bool ok = add_varelim_resolvent(resolvents.back_lits(), resolvents.back_stats(), parents);
+        if (log_resolvents) {
+            const int32_t id = satisfied ? satisfied : last_id + 1;
+            resolvent_of.push_back({parents.first, id});
+            resolvent_of.push_back({parents.second, id});
+        }
+        if (!ok) break;
         resolvents.pop();
     }
-
-end:
+    if (log_resolvents) weaken_with_resolvents(first_elimed);
     set_var_as_eliminated(var);
 
     return true; //eliminated!

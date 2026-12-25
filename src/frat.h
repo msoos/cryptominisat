@@ -378,8 +378,8 @@ private:
             case FratFlag::origcl: err = checker.input(st.id, cl); break;
             case FratFlag::add: err = checker.derived(st.id, cl, st.hints); break;
             case FratFlag::implyclfromx: err = checker.from_xor(st.id, cl, st.hints); break;
-            case FratFlag::del:
-            case FratFlag::weakencl: err = checker.removed(st.id, st.hints); break;
+            case FratFlag::del: err = checker.removed(st.id, st.hints); break;
+            case FratFlag::weakencl: err = checker.weakened(st.id, st.hints); break;
             case FratFlag::origclx:
             case FratFlag::addx:
             case FratFlag::implyxfromcls: checker.add_xor(st.id); break;
@@ -397,7 +397,8 @@ private:
     #endif
 
     const bool binary;
-    //Not XLRUP: deletions have the IDs that imply the clause. 'd': irredundant, 'w': weakened,
+    //Not XLRUP: deletions have the IDs that imply the clause. 'd': irredundant, 'w': weakened (the IDs are
+    //its resolvents on the eliminated variable, without tautologies and those that the others imply),
     //'r': redundant or only there for the proof, 'e': equivalence of a replaced variable.
     //Also has the inputs, as 'o'.
     //'l': only there because the IDs of a later removal or lemma have it

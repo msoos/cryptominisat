@@ -43,6 +43,11 @@ public:
         cls.erase(it);
         return reasons.empty() ? "" : follows(id, cl, reasons);
     }
+    std::string weakened(const int32_t id, const std::vector<int32_t>& resolvents)
+    {
+        for(const auto& h: resolvents) if (!cls.count(h)) return "resolvent " + std::to_string(h) + " is not there";
+        return cls.erase(id) ? "" : "it is not there";
+    }
     void add_xor(const int32_t id) { xors.insert(id); }
     std::string remove_xor(const int32_t id) { return xors.erase(id) ? "" : "it is not there"; }
 

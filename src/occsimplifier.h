@@ -667,6 +667,9 @@ private:
     vector<ElimedClauses> elimed_cls; ///<maps var(outer!!) to postion in elimedClauses
     vector<uint32_t> blk_var_to_cls; //< indexed by OUTER var
     vector<int32_t> newly_elimed_cls_IDs; // temporary storage for newly elimed cls' IDs
+    vector<std::pair<int32_t, int32_t>> resolvent_of; // parent, resolvent. Of one variable, for the proof
+    int32_t true_unit_id(const vector<Lit>& lits) const;
+    void weaken_with_resolvents(size_t first_elimed);
     bool elimed_map_built = false;
     void build_elimed_map();
     void clean_elimed_cls();
