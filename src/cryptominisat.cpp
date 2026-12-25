@@ -1581,9 +1581,13 @@ DLL_PUBLIC lbool SATSolver::find_fast_backw(FastBackwData fast_backw)
     data->solvers[0]->fast_backw = fast_backw;
     bool backup_doVarElim = data->solvers[0]->conf.do_var_elim;
     data->solvers[0]->conf.do_var_elim = true;
+    //Distilling and simplifying during this takes longer than what it saves
+    const bool backup_never_stop_search = data->solvers[0]->conf.never_stop_search;
+    data->solvers[0]->conf.never_stop_search = true;
     const auto ret = solve(nullptr, true);
     data->solvers[0]->fast_backw = FastBackwData();
     data->solvers[0]->conf.do_var_elim = backup_doVarElim;
+    data->solvers[0]->conf.never_stop_search = backup_never_stop_search;
 
     return ret;
 }
