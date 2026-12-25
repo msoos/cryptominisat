@@ -62,6 +62,24 @@ TEST_F(frat_check_test, removed)
     EXPECT_EQ(c.removed(2, {4}), "");
 }
 
+TEST_F(frat_check_test, weakened)
+{
+    EXPECT_NE(c.weakened(1, {9}), "");
+    EXPECT_EQ(c.weakened(1, {2, 3}), "");
+    EXPECT_NE(c.weakened(1, {}), "");
+}
+
+TEST_F(frat_check_test, assumed)
+{
+    EXPECT_NE(c.implied({3}, {3}), "");
+    c.assume(1);
+    EXPECT_NE(c.implied({3}, {3}), "");
+    EXPECT_EQ(c.implied({3, 4}, {3}), "");
+    c.assume(-4);
+    EXPECT_EQ(c.implied({3}, {3}), "");
+    EXPECT_EQ(c.implied({1}, {}), "");
+}
+
 TEST_F(frat_check_test, xors)
 {
     c.add_xor(7);

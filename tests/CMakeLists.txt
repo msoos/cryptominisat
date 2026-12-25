@@ -137,6 +137,7 @@ set (MY_TESTS
     del_reasons_test
     frat_test
     frat_check_test
+    oracle_proof_test
     fast_backw_test
     vrepl_test
     clause_cleaner_test

@@ -1039,17 +1039,23 @@ TriState Oracle::HardSolve(int64_t max_mems, int64_t mems_startup) {
     }
 }
 
-void Oracle::AddOrigClause(vector<Lit> clause, bool entailed, const int32_t id) {
+void Oracle::AddOrigClause(vector<Lit> clause, bool entailed, int32_t id) {
     assert(CurLevel() == 1);
+    vector<int32_t> ids; // units that shorten it
     for (int i = 0; i < (int)clause.size(); i++) {
         assert(VarOf(clause[i]) >= 1 && VarOf(clause[i]) <= vars);
         if (LitVal(clause[i]) == 1) return;
         if (LitVal(clause[i]) == -1) {
+            if (proof && unit_ids[VarOf(clause[i])]) ids.push_back(unit_ids[VarOf(clause[i])]);
             SwapDel(clause, i);
             i--;
         }
     }
     for (Lit lit : clause) assert(LitVal(lit) == 0);
+    if (!ids.empty()) {
+        ids.push_back(id);
+        id = proof->learnt(clause, ids);
+    }
     if (!entailed) ClearSolCache();
     if (clause.size() == 0) {
         unsat = true;

@@ -48,6 +48,9 @@ public:
         for(const auto& h: resolvents) if (!cls.count(h)) return "resolvent " + std::to_string(h) + " is not there";
         return cls.erase(id) ? "" : "it is not there";
     }
+    [[nodiscard]] std::string implied(const Cl& cl, const std::vector<int32_t>& hints) { return follows(0, cl, hints); }
+    //From now on, clauses only have to follow if this is true
+    void assume(const int lit) { assumed.insert(lit); }
     void add_xor(const int32_t id) { xors.insert(id); }
     std::string remove_xor(const int32_t id) { return xors.erase(id) ? "" : "it is not there"; }
 
@@ -74,7 +77,8 @@ private:
     {
         val.clear();
         for(const int l: cl) val.insert(-l);
-        bool found = std::any_of(cl.begin(), cl.end(), [&](const int l) { return val.count(l); });
+        const auto is_true = [&](const int l) { return val.count(l) || assumed.count(l); };
+        bool found = std::any_of(cl.begin(), cl.end(), is_true);
         for(const auto& h: hints) {
             const auto it = cls.find(h);
             if (it == cls.end()) return "hint " + std::to_string(h) + (h == id ? " is the clause itself" : " is not there");
@@ -82,8 +86,8 @@ private:
             int left = 0;
             bool unit = true, sat = false;
             for(const int l: it->second) {
-                if (val.count(l)) { sat = true; break; }
-                if (val.count(-l) || l == left) continue;
+                if (is_true(l)) { sat = true; break; }
+                if (is_true(-l) || l == left) continue;
                 if (left != 0) unit = false;
                 left = l;
             }
@@ -97,6 +101,7 @@ private:
     std::unordered_map<int32_t, Cl> cls;
     std::unordered_set<int32_t> xors;
     std::unordered_set<int> val;
+    std::unordered_set<int> assumed;
 };
 
 }
