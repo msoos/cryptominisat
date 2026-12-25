@@ -817,7 +817,28 @@ class Tester:
         print("To reproduce the crash, run: ./%s %s" % (script_path, fname))
         print("Please minimize via: ./minimize_cnf.py %s %s" % (fname, script_path))
 
+    def bnn_supported(self):
+        fname = unique_file("bnn-supported")
+        with open(fname, "w") as f:
+            f.write("p cnf 4 1\nb 1 2 3 4 0 2\n")
+        ret = subprocess.call([options.solver, "--zero-exit-status", "--verb", "0", fname],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        os.unlink(fname)
+        return ret == 0
+
+    def fuzz_bnn(self):
+        print("--- BNN TESTING ---")
+        cmd = [sys.executable, "./fuzz_bnn.py", "--exec", options.solver,
+               "--fuzzlim", "5", "--seed", str(random.randint(0, 10**8))]
+        print("calling %s" % " ".join(cmd), flush=True)
+        if subprocess.call(cmd) != 0:
+            exit(-1)
+
     def fuzz_test_one(self):
+        if self.with_bnn and random.randint(0, 4) == 0:
+            self.fuzz_bnn()
+            return
+
         print("--- NORMAL TESTING ---")
 
         fuzzers = list(fuzzers_noxor)
@@ -991,6 +1012,10 @@ if __name__ == "__main__":
     print_version()
     tester = Tester()
     tester.needDebugLib = False
+    tester.with_bnn = not (options.gauss or options.only_sampling or options.only_assumps)
+    if tester.with_bnn and not tester.bnn_supported():
+        print("WARNING: solver cannot parse BNNs, NOT fuzzing them. Build with -DENABLE_TESTING=ON")
+        tester.with_bnn = False
     num = 0
     rnd_seed = options.fuzz_seed_start
     if rnd_seed is None:

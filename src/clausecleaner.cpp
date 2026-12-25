@@ -154,7 +154,14 @@ bool ClauseCleaner::clean_bnn(BNN& bnn, uint32_t bnn_idx) {
         removeWBNN(solver->watches, ~bnn.out, bnn_idx);
         if (solver->value(bnn.out) == l_False) {
             for (auto& l: bnn) {
+                //the watches hold which literal is the input, so they flip, too
+                removeWBNN(solver->watches, l, bnn_idx);
+                removeWBNN(solver->watches, ~l, bnn_idx);
                 l = ~l;
+            }
+            for (const auto& l: bnn) {
+                solver->watches[l].push(Watched(bnn_idx, WatchType::watch_bnn_t, bnn_pos_t));
+                solver->watches[~l].push(Watched(bnn_idx, WatchType::watch_bnn_t, bnn_neg_t));
             }
             bnn.cutoff = (int32_t)bnn.size()+1-bnn.cutoff;
         }
@@ -162,10 +169,13 @@ bool ClauseCleaner::clean_bnn(BNN& bnn, uint32_t bnn_idx) {
         bnn.out = lit_Undef;
     }
 
+    //bnn_to_cnf() propagates, so the counters must be right by then
+    bnn.undefs = bnn.size();
+    bnn.ts = 0;
+
     lbool ret = solver->bnn_eval(bnn);
     if (ret != l_Undef) {
         if (ret == l_False) {
-            assert(false && "Not handled yet, but it's possible!!");
             solver->ok = false;
             return true;
         }
@@ -204,8 +214,7 @@ void ClauseCleaner::clean_bnns_inter(vector<BNN*>& bnns)
             }
             bnn->isRemoved = true;
         }
-        bnn->undefs = bnn->size();
-        bnn->ts = 0;
+        if (solver->okay()) solver->ok = solver->propagate<false>().isnullptr();
     }
 }
 

@@ -246,7 +246,7 @@ void Searcher::normalClMinim()
 
             case bnn_t: {
                 assert(!frat->enabled());
-                auto bnn_reason = get_bnn_reason(bnns[reason.get_bnn_idx()], learnt_clause[i]);
+                auto bnn_reason = get_bnn_reason(bnns[reason.get_bnn_idx()], ~learnt_clause[i]);
                 lits = bnn_reason->data();
                 size = bnn_reason->size()-1;
                 sumAntecedentsLits += size;
@@ -1349,7 +1349,7 @@ void Searcher::analyze_final_confl_with_assumptions(const Lit p, vector<Lit>& ou
                     }
 
                     case bnn_t : {
-                        vector<Lit>* cl = get_bnn_reason(bnns[reason.get_bnn_idx()], lit_Undef);
+                        vector<Lit>* cl = get_bnn_reason(bnns[reason.get_bnn_idx()], trail[i].lit);
                         for(const Lit lit: *cl) {
                             if (var_data[lit.var()].level > 0)seen[lit.var()] = 1;
                         }

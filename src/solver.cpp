@@ -483,15 +483,16 @@ bool Solver::bnn_to_cnf(BNN& bnn)
     assert(bnn.set || value(bnn.out) == l_Undef);
 
     vector<Lit> lits;
+    const auto add = [&]() {
+        if (!ok) return;
+        Clause* cl = add_clause_int(lits);
+        if (cl != nullptr) long_irred_cls.push_back(cl_alloc.get_offset(cl));
+    };
     if (bnn.set && bnn.cutoff == 1) {
         assert(bnn.size() > 1);
         lits.clear();
         lits.insert(lits.end(), bnn.begin(), bnn.end());
-        Clause* cl = add_clause_int(lits);
-        assert(ok);
-        if (cl != nullptr) {
-            long_irred_cls.push_back(cl_alloc.get_offset(cl));
-        }
+        add();
         return true;
     }
 
@@ -499,16 +500,12 @@ bool Solver::bnn_to_cnf(BNN& bnn)
         lits.clear();
         lits.insert(lits.end(), bnn.begin(), bnn.end());
         lits.push_back(~bnn.out);
-        Clause* cl = add_clause_int(lits);
-        if (cl != nullptr) {
-            long_irred_cls.push_back(cl_alloc.get_offset(cl));
-        }
+        add();
         for(Lit l: bnn) {
             lits.clear();
             lits.push_back(~l);
             lits.push_back(bnn.out);
-            Clause* cl2 = add_clause_int(lits);
-            assert(cl2 == nullptr);
+            add();
         }
         return true;
     }
@@ -519,16 +516,12 @@ bool Solver::bnn_to_cnf(BNN& bnn)
             lits.push_back(~l);
         }
         lits.push_back(bnn.out);
-        Clause* cl = add_clause_int(lits);
-        if (cl != nullptr) {
-            long_irred_cls.push_back(cl_alloc.get_offset(cl));
-        }
+        add();
         for(const Lit& l: bnn) {
             lits.clear();
             lits.push_back(l);
             lits.push_back(~bnn.out);
-            Clause* cl2 = add_clause_int(lits);
-            assert(cl2 == nullptr);
+            add();
         }
         return true;
     }
@@ -562,9 +555,7 @@ bool Solver::bnn_to_cnf(BNN& bnn)
                 if (!bnn.set) {
                     lits.push_back(~bnn.out ^ (bool)rev);
                 }
-                Clause* cl2 = add_clause_int(lits);
-                if (cl2 != nullptr)
-                    long_irred_cls.push_back(cl_alloc.get_offset(cl2));
+                add();
             }
         }
         return true;
@@ -608,7 +599,7 @@ void Solver::add_bnn_clause_inter(
             attach_bnn(bnns.size()-1);
         }
     }
-    ok = propagate<true>().isnullptr();
+    if (ok) ok = propagate<true>().isnullptr();
 }
 
 void Solver::attach_clause(
@@ -2943,10 +2934,14 @@ bool Solver::add_bnn_clause_outside( const vector<Lit>& lits, const int32_t cuto
     SLOW_DEBUG_DO(check_too_large_variable_number(lits));
 
     vector<Lit> lits2(lits);
-    add_clause_helper(lits2);
+    if (!add_clause_helper(lits2)) return false;
     if (out != lit_Undef) {
-        out = map_outer_to_inter(out);
-        out = var_replacer->get_lit_replaced_with(out);
+        vector<Lit> tmp{out};
+        if (!add_clause_helper(tmp)) return false;
+        out = tmp[0];
+        //the 2nd call may have added variables, which renumbers
+        lits2 = lits;
+        if (!add_clause_helper(lits2)) return false;
     }
     add_bnn_clause_inter(lits2, cutoff, out);
 
@@ -3537,6 +3532,9 @@ lbool Solver::bnn_eval(BNN& bnn)
     //it's set and cutoff can ONLY be met by ALL TRUE
     if (bnn.set && (int)bnn.size() == bnn.cutoff) {
         for(const auto& l: bnn) {
+            //replaced literals: may contain p + p or p + ~p
+            if (value(l) == l_True) continue;
+            if (value(l) == l_False) return l_False;
             enqueue<false>(l, decision_level());
         }
         return l_True;

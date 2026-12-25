@@ -489,7 +489,7 @@ void PropEngine::get_bnn_prop_reason(
     assert(value(lit) == l_True); //it's being propagated
 
     if (lit.var() == bnn->out.var()) {
-        // bnn->out got set
+        // bnn->out got set. It may be an input, too, so it must not explain itself
 
         //It's set to TRUE
         if (value(bnn->out) == l_True) {
@@ -499,7 +499,7 @@ void PropEngine::get_bnn_prop_reason(
             //Caused it to meet cutoff
             int32_t need = bnn->cutoff;
             for(const auto& l: *bnn) {
-                if (var_data[l.var()].sublevel <= var_data[lit.var()].sublevel
+                if (var_data[l.var()].sublevel < var_data[lit.var()].sublevel
                     && value(l) == l_True)
                 {
                     need--;
@@ -517,7 +517,7 @@ void PropEngine::get_bnn_prop_reason(
             //Caused it to meet cutoff
             int32_t need = bnn->size()-bnn->cutoff+1;
             for(const auto& l: *bnn) {
-                if (var_data[l.var()].sublevel <= var_data[lit.var()].sublevel
+                if (var_data[l.var()].sublevel < var_data[lit.var()].sublevel
                     && value(l) == l_False)
                 {
                     need--;

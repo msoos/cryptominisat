@@ -278,6 +278,9 @@ else()
 endif()
 
 option(ENABLE_TESTING "Enable testing" OFF)
+if(ENABLE_TESTING)
+    add_compile_definitions(ENABLE_BNN) # fuzz.py needs the DIMACS parser to accept BNNs
+endif()
 option(X86_EXTENSIONS "Use POPCNT and SSE4.2 on x86 (not in the x86-64 baseline)" ON)
 
 if(NOT WIN32)

@@ -1,0 +1,9 @@
+c The output is set to false after the BNN was added
+c RUN: %solver %s | %OutputCheck %s
+c RUN: %solver --maxsol 1000 %s > %t.all
+c RUN: grep -c '^s SATISFIABLE' %t.all | grep -x 16
+c CHECK: ^s SATISFIABLE$
+p cnf 6 3
+b 1 2 3 4 5 0 3 6
+-6 1 0
+-6 -1 0

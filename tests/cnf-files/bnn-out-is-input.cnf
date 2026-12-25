@@ -1,0 +1,8 @@
+c The output is one of the inputs: it must not be its own reason (issue 849)
+c RUN: %solver %s | %OutputCheck %s
+c RUN: %solver --maxsol 1000 %s > %t.all
+c RUN: grep -c '^s SATISFIABLE' %t.all | grep -x 44
+c CHECK: ^s SATISFIABLE$
+p cnf 7 2
+b 1 -4 -6 3 0 3 1
+b 4 -1 -2 5 0 3 -7

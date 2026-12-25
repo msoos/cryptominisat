@@ -267,6 +267,7 @@ void Solver::dump_for_oracle(const char* token) const {
 bool Solver::oracle_vivif(int fast, bool& backbone_found) {
     assert(!frat->enabled() || frat->del_reasons_enabled());
     assert(okay());
+    if (!bnns.empty()) return okay(); //Oracle is only given the clauses
     execute_inprocess_strategy(false, "must-renumber");
     if (!okay()) return okay();
     if (nVars() < 10) return okay();
@@ -685,6 +686,7 @@ private:
 bool Solver::oracle_sparsify(bool fast)
 {
     assert(!frat->enabled() || frat->del_reasons_enabled());
+    if (!bnns.empty()) return okay(); //Oracle is only given the clauses
     execute_inprocess_strategy(false, "sub-impl, occ-backw-sub, must-renumber");
     if (!okay()) return okay() ;
     if (nVars() < 10) return okay();

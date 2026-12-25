@@ -1,0 +1,6 @@
+c No output: at least 3 of 5 are true, and at least 3 of 5 are false
+c RUN: %solver %s | %OutputCheck %s
+c CHECK: ^s UNSATISFIABLE$
+p cnf 5 2
+b 1 2 3 4 5 0 3
+b -1 -2 -3 -4 -5 0 3

@@ -330,6 +330,7 @@ bool Solver::backbone_simpl(int64_t orig_max_confl, bool /*cmsgen*/,
                 << gmatrices.size() << " matrices)" << COLDEF);
         return okay();
     }
+    if (!bnns.empty()) return okay(); //same for BNNs
     SimpStatsScope simp_stats_scope(this, "backbone-simpl");
     const double my_time = cpu_time();
 
