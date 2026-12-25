@@ -1,0 +1,6 @@
+c There are no proofs for BNNs: it must be an error, not a wrong proof
+c RUN: not %solver --verb=0 %s %t.xlrup 2>&1 | %OutputCheck %s
+c CHECK: ^ERROR: BNN constraints are not supported with proof logging$
+p cnf 5 2
+b 1 2 3 4 5 0 3
+b -1 -2 -3 -4 -5 0 3

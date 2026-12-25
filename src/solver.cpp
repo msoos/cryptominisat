@@ -2929,6 +2929,10 @@ bool Solver::add_xor_clause_outside(const vector<uint32_t>& vars, const bool rhs
 }
 
 bool Solver::add_bnn_clause_outside( const vector<Lit>& lits, const int32_t cutoff, Lit out) {
+    if (frat->enabled()) {
+        std::cerr << "ERROR: BNN constraints are not supported with proof logging" << endl;
+        std::exit(-1);
+    }
     if (!ok) return false;
     solve_stats.bnns_added++;
     SLOW_DEBUG_DO(check_too_large_variable_number(lits));
