@@ -22,6 +22,7 @@ THE SOFTWARE.
 
 #include "constants.h"
 #include "time_mem.h"
+#include <unordered_set>
 #include <cassert>
 #include <iomanip>
 #include <cmath>
@@ -2110,9 +2111,13 @@ bool OccSimplifier::lit_rem_with_or_gates() {
 
     uint64_t shortened = 0;
     uint64_t removed = 0;
+    //A gate whose definition is changed cannot be used: that may be thanks to another gate, whose definition
+    //would then be changed thanks to this one, and both would be lost
+    std::unordered_set<int32_t> changed;
     for(const auto& gate: gates) {
         if (!solver->okay()) goto end;
         if (solver->value(gate.rhs) != l_Undef) continue;
+        if (changed.count(gate.id)) continue;
         for(auto const& l: gate.lits) seen[l.toInt()] = 1;
 
         Lit smallest = gate.lits[0];
@@ -2153,6 +2158,7 @@ bool OccSimplifier::lit_rem_with_or_gates() {
             if (found < gate.lits.size()) continue;
             assert(found == gate.lits.size());
 
+            changed.insert(cl->stats.id);
             if (contains_inv_rhs) {
                 unlink_clause(off, true, false, true, {gate.id});
                 removed++;

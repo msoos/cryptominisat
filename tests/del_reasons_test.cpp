@@ -357,6 +357,59 @@ TEST(del_reasons, not_in_normal_xlrup)
     EXPECT_GT(dels, 0);
 }
 
+namespace {
+
+int count_models(const vector<Cl>& cls, const int nvars)
+{
+    int num = 0;
+    for (int m = 0; m < 1 << nvars; m++)
+        num += std::all_of(cls.begin(), cls.end(), [&](const Cl& c) {
+            return std::any_of(c.begin(), c.end(), [&](const int l) { return ((m >> (std::abs(l)-1)) & 1) == (l > 0); }); });
+    return num;
+}
+
+void check_or_gates(const vector<Cl>& cls, const int nvars)
+{
+    vector<int> all;
+    for (int v = 1; v <= nvars; v++) all.push_back(v);
+    const auto simp = simplify(cls, nvars, true, "occ-rem-with-orgates", all);
+    if (!simp.ok) { EXPECT_EQ(count_models(cls, nvars), 0); return; }
+    Checked out;
+    check(cls, simp, out);
+    vector<Cl> left;
+    for (const auto& c: simp.cls) left.emplace_back(c.begin(), c.end());
+    EXPECT_EQ(count_models(cls, nvars), count_models(left, nvars));
+}
+
+}
+
+//The definition of one gate contains that of the other
+TEST(del_reasons, or_gates_keep_the_count)
+{
+    check_or_gates({{1, 2, -3}, {3, -1}, {3, -2}, {1, 2, -3, -4}, {4, -1}, {4, -2}, {4, 3}}, 4);
+}
+
+TEST(del_reasons, random_or_gates_keep_the_count)
+{
+    std::mt19937 rnd(5);
+    for (int t = 0; t < 3000 && !HasFailure(); t++) {
+        const int nvars = 4 + rnd() % 5;
+        auto lit = [&] { const int v = 1 + rnd() % nvars; return rnd() & 1 ? v : -v; };
+        vector<Cl> cls;
+        for (int i = 2 + rnd() % 4; i > 0; i--) {
+            const int out = lit();
+            const size_t size = 2 + rnd() % 2;
+            std::set<int> in;
+            while (in.size() < size) { const int l = lit(); if (std::abs(l) != std::abs(out) && !in.count(-l)) in.insert(l); }
+            for (const int l: in) cls.push_back({out, -l});
+            Cl def(in.begin(), in.end());
+            def.push_back(-out);
+            cls.push_back(def);
+        }
+        check_or_gates(cls, nvars);
+    }
+}
+
 int main(int argc, char **argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
