@@ -62,7 +62,6 @@ private:
     //from solver
     Solver* solver;
     vector<uint32_t>& seen;
-    vector<uint8_t>& seen2;
     vector<Lit>& to_clear;
 
     //internal data
