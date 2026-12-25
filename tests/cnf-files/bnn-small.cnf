@@ -1,0 +1,6 @@
+c BNNs that become clauses, used to give a wrong model
+c RUN: %solver %s | %OutputCheck %s
+c CHECK: ^s UNSATISFIABLE$
+p cnf 3 2
+b 1 -2 0 2
+b -3 -1 0 1 3

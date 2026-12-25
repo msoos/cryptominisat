@@ -11,6 +11,7 @@
 #include <set>
 
 #include "argparse.hpp"
+#include "frat_check.h"
 #include "oracle.h"
 #include "cadical.hpp"
 
@@ -31,6 +32,59 @@ static Lit dimacs_to_oracle_lit(int d) {
     if (d > 0) return PosLit(d);
     else return NegLit(-d);
 }
+
+static int oracle_lit_to_dimacs(const Lit l) { return sspp::IsPos(l) ? sspp::VarOf(l) : -sspp::VarOf(l); }
+
+// Checks each clause that the oracle learns, and each UNSAT, by the IDs it gives for them
+class CheckedProof : public sspp::oracle::ProofSink {
+public:
+    int32_t add(const vector<Lit>& clause) {
+        const auto cl = dimacs(clause);
+        stop_if(checker.input(++id, cl), "input", cl);
+        return id;
+    }
+    int32_t learnt(const vector<Lit>& clause, const vector<int32_t>& chain) override {
+        const auto cl = dimacs(clause);
+        // Permanent units can come from the clauses that are active now: whoever removes clauses has to keep them
+        const auto from = clause.size() == 1 ? with_soft(cl) : cl;
+        stop_if(checker.implied(from, chain), "learnt clause", cl, chain);
+        checker.input(++id, cl);
+        num_learnt++;
+        return id;
+    }
+    void unsat(const vector<Lit>& assumps, const vector<int32_t>& chain) {
+        auto cl = dimacs(assumps);
+        for (auto& l : cl) l = -l;
+        cl = with_soft(cl);
+        stop_if(checker.implied(cl, chain), "UNSAT", cl, chain);
+        num_unsat++;
+    }
+    void frozen(const Lit l) { checker.assume(oracle_lit_to_dimacs(l)); }
+
+    vector<Lit> soft; // set by SetAssumpLit(), but not frozen
+    uint64_t num_learnt = 0;
+    uint64_t num_unsat = 0;
+
+private:
+    CMSat::FratCheck::Cl with_soft(CMSat::FratCheck::Cl cl) const {
+        for (const Lit l : soft) cl.push_back(-oracle_lit_to_dimacs(l));
+        return cl;
+    }
+    static CMSat::FratCheck::Cl dimacs(const vector<Lit>& clause) {
+        CMSat::FratCheck::Cl cl;
+        for (const Lit l : clause) cl.push_back(oracle_lit_to_dimacs(l));
+        return cl;
+    }
+    void stop_if(const string& err, const char* what, const CMSat::FratCheck::Cl& cl, const vector<int32_t>& chain = {}) const {
+        if (err.empty()) return;
+        cerr << "BUG: wrong proof of " << what << CMSat::FratCheck::to_str(cl) << " -- " << err << endl;
+        for (const auto& h : chain) cerr << "  hint " << checker.describe(h) << endl;
+        exit(1);
+    }
+
+    CMSat::FratCheck checker;
+    int32_t id = 0;
+};
 
 struct CNF {
     int num_vars = 0;
@@ -248,6 +302,10 @@ int main(int argc, char* argv[]) {
         .help("Luby restart-factor multiplier")
         .default_value(400).scan<'i', int>();
 
+    program.add_argument("--check-proof")
+        .help("Check the proof of each learnt clause and each UNSAT (0/1). Vivify has none, so it needs --vivify 0")
+        .default_value(0).scan<'i', int>();
+
     try {
         program.parse_args(argc, argv);
     } catch (const std::exception& err) {
@@ -269,6 +327,19 @@ int main(int argc, char* argv[]) {
     int freeze_rate = program.get<int>("--freeze-rate");
     int sparsify_mode = program.get<int>("--sparsify-mode");
     int sparsify_cumulative = program.get<int>("--sparsify-cumulative");
+    const bool check_proof = program.get<int>("--check-proof");
+    if (check_proof && vivify_enabled) {
+        cerr << "ERROR: --check-proof 1 needs --vivify 0" << endl;
+        return 1;
+    }
+    CheckedProof proof;
+    auto print_proof_stats = [&]() {
+        if (check_proof) cout << "c Proofs checked: learnt=" << proof.num_learnt << " unsat=" << proof.num_unsat << endl;
+    };
+    auto add_with_proof = [&](sspp::oracle::Oracle& o, const vector<vector<Lit>>& clauses) {
+        o.SetProof(&proof);
+        for (const auto& cl : clauses) o.AddClauseWithID(cl, proof.add(cl));
+    };
     vector<int8_t> frozen_var; // frozen_var[v] = 1 if already SetAssumpLit'd
 
     // Baseline: ground truth for the input CNF (no assumptions). If Vivify
@@ -282,6 +353,7 @@ int main(int argc, char* argv[]) {
         o.reset_mems();
         vector<Lit> no_assumps;
         auto r = o.Solve(no_assumps, /*usecache=*/false, /*max_mems=*/1000000000LL);
+        if (check_proof && r.isFalse()) proof.unsat({}, o.GetChain());
         if (r.isUnknown()) return true; // can't conclude
         int got = r.isTrue() ? 10 : 20;
         if (got != baseline) {
@@ -381,7 +453,15 @@ int main(int argc, char* argv[]) {
             aug_clauses.push_back(std::move(cl));
         }
 
-        sspp::oracle::Oracle oracle(aug_vars, aug_clauses);
+        sspp::oracle::Oracle oracle(aug_vars, check_proof ? vector<vector<Lit>>() : aug_clauses);
+        if (check_proof) add_with_proof(oracle, aug_clauses);
+        for (int i = 0; i < n_cls; i++) proof.soft.push_back(NegLit(orig_vars + 1 + i));
+        auto set_indicator = [&](const int i, const Lit l, const bool freeze) {
+            if (freeze) proof.frozen(l);
+            proof.soft[i] = l;
+            oracle.SetAssumpLit(l, freeze);
+        };
+        auto check_unsat = [&](const vector<Lit>& assumps) { if (check_proof) proof.unsat(assumps, oracle.GetChain()); };
         if (verb >= 2) oracle.SetVerbosity(1);
         oracle.SetStrictMode(true);
         oracle.SetDbCleanInterval(program.get<int>("--db-clean-interval"));
@@ -391,7 +471,7 @@ int main(int argc, char* argv[]) {
 
         // Soft-assign every indicator var to FALSE → every clause is "active".
         for (int i = 0; i < n_cls; i++) {
-            oracle.SetAssumpLit(NegLit(orig_vars + 1 + i), /*freeze=*/false);
+            set_indicator(i, NegLit(orig_vars + 1 + i), /*freeze=*/false);
         }
         cout << "c [sparsify-mode] Soft-assigned " << n_cls
              << " indicators; aug_vars=" << aug_vars
@@ -423,7 +503,7 @@ int main(int argc, char* argv[]) {
 
                 // Tentatively flip indicator to TRUE (removed).
                 const Lit pos_ind = PosLit(orig_vars + 1 + ci);
-                oracle.SetAssumpLit(pos_ind, /*freeze=*/false);
+                set_indicator(ci, pos_ind, /*freeze=*/false);
 
                 vector<Lit> tmp;
                 for (int dl : cnf.dimacs_clauses[ci]) {
@@ -436,16 +516,17 @@ int main(int argc, char* argv[]) {
                 if (res.isUnknown()) {
                     s_unknown++;
                     // Restore active.
-                    oracle.SetAssumpLit(NegLit(orig_vars + 1 + ci), /*freeze=*/false);
+                    set_indicator(ci, NegLit(orig_vars + 1 + ci), /*freeze=*/false);
                 } else if (res.isFalse()) {
+                    check_unsat(tmp);
                     // UNSAT → clause is entailed by the rest. Persistently remove
                     // (freeze ind=TRUE), exactly like oracle_sparsify does.
-                    oracle.SetAssumpLit(pos_ind, /*freeze=*/true);
+                    set_indicator(ci, pos_ind, /*freeze=*/true);
                     removed[ci] = 1;
                     s_removed++;
                 } else {
                     // SAT → keep clause active (freeze ind=FALSE).
-                    oracle.SetAssumpLit(NegLit(orig_vars + 1 + ci), /*freeze=*/true);
+                    set_indicator(ci, NegLit(orig_vars + 1 + ci), /*freeze=*/true);
                     s_kept++;
                 }
             }
@@ -486,6 +567,7 @@ int main(int argc, char* argv[]) {
                  << " orig=" << (r_orig == 10 ? "SAT" : r_orig == 20 ? "UNSAT" : "?")
                  << " reduced=" << (r_red == 10 ? "SAT" : r_red == 20 ? "UNSAT" : "?")
                  << endl;
+            print_proof_stats();
             cout << "PASS" << endl;
             return 0;
         }
@@ -513,7 +595,7 @@ int main(int argc, char* argv[]) {
             // incorrectly report UNSAT.
             int ci = std::uniform_int_distribution<int>(0, n_cls - 1)(rng);
             const Lit pos_ind = PosLit(orig_vars + 1 + ci);
-            oracle.SetAssumpLit(pos_ind, /*freeze=*/false);
+            set_indicator(ci, pos_ind, /*freeze=*/false);
 
             vector<Lit> tmp;
             vector<int> dimacs_tmp;
@@ -525,12 +607,14 @@ int main(int argc, char* argv[]) {
 
             int64_t mems = 100000000LL;
             oracle.reset_mems();
+            const auto units_before = oracle.GetLearnedUnits(orig_vars);
             auto res = oracle.Solve(tmp, /*usecache=*/false, mems);
+            if (res.isFalse()) check_unsat(tmp);
 
             // Restore indicator back to FALSE (active) so successive probes
             // start from a consistent state.
             const Lit neg_ind = NegLit(orig_vars + 1 + ci);
-            oracle.SetAssumpLit(neg_ind, /*freeze=*/false);
+            set_indicator(ci, neg_ind, /*freeze=*/false);
 
             if (vivify_enabled
                 && std::uniform_int_distribution<int>(0, 99)(rng) < vivify_freq) {
@@ -542,7 +626,8 @@ int main(int argc, char* argv[]) {
             if (res.isUnknown()) { s_unknown++; continue; }
             int got = res.isTrue() ? 10 : 20;
 
-            // Cross-check vs CaDiCaL on (orig CNF \ {clause ci}) + tmp.
+            // Cross-check vs CaDiCaL on (orig CNF \ {clause ci}) + tmp + the units
+            // of the oracle: it keeps those it learnt while clause ci was active.
             CaDiCaL::Solver cad;
             for (int k = 0; k < (int)cnf.dimacs_clauses.size(); k++) {
                 if (k == ci) continue;
@@ -550,6 +635,7 @@ int main(int argc, char* argv[]) {
                 cad.add(0);
             }
             for (int l : dimacs_tmp) { cad.add(l); cad.add(0); }
+            for (const Lit u : units_before) { cad.add(oracle_lit_to_dimacs(u)); cad.add(0); }
             int cr = cad.solve();
 
             if (cr != 0 && cr != got) {
@@ -568,8 +654,23 @@ int main(int argc, char* argv[]) {
                      << " (cadical " << (cr == 10 ? "SAT" : cr == 20 ? "UNSAT" : "?") << ")" << endl;
         }
 
+        for (const Lit u : oracle.GetLearnedUnits(orig_vars)) {
+            CaDiCaL::Solver cad;
+            for (const auto& cl : cnf.dimacs_clauses) {
+                for (int l : cl) cad.add(l);
+                cad.add(0);
+            }
+            cad.add(-oracle_lit_to_dimacs(u));
+            cad.add(0);
+            if (cad.solve() == 10) {
+                cerr << "BUG [sparsify-mode] unit " << oracle_lit_to_dimacs(u) << " does not follow from the CNF" << endl;
+                return 1;
+            }
+        }
+
         cout << "c [sparsify-mode] Results: SAT=" << s_sat
              << " UNSAT=" << s_unsat << " UNKNOWN=" << s_unknown << endl;
+        print_proof_stats();
         cout << "PASS" << endl;
         return 0;
     }
@@ -579,7 +680,8 @@ int main(int argc, char* argv[]) {
         K = std::uniform_int_distribution<int>(1, 1000)(rng);
         if (verb >= 1) cout << "c Random iterations: " << K << endl;
     }
-    sspp::oracle::Oracle oracle(cnf.num_vars, cnf.clauses);
+    sspp::oracle::Oracle oracle(cnf.num_vars, check_proof ? vector<vector<Lit>>() : cnf.clauses);
+    if (check_proof) add_with_proof(oracle, cnf.clauses);
     if (verb >= 2) oracle.SetVerbosity(1);
     oracle.SetStrictMode(true);
 
@@ -623,6 +725,7 @@ int main(int argc, char* argv[]) {
                 if (frozen_var[v]) continue;
                 int lit_sign = baseline_model[v]; // +v or -v
                 Lit ol = (lit_sign > 0) ? PosLit(v) : NegLit(v);
+                proof.frozen(ol);
                 oracle.SetAssumpLit(ol, /*freeze=*/true);
                 frozen_var[v] = 1;
                 if (verb >= 1) cout << "c  Freeze var " << v
@@ -679,6 +782,7 @@ int main(int argc, char* argv[]) {
         oracle.reset_mems();
         bool usecache = std::uniform_int_distribution<int>(0, 9)(rng) < 7;
         auto result = oracle.Solve(oracle_assumps, usecache, max_mems);
+        if (check_proof && result.isFalse()) proof.unsat(oracle_assumps, oracle.GetChain());
 
         // Snapshot the model BEFORE any subsequent mutating call (e.g. Vivify)
         vector<int> model;
@@ -757,6 +861,7 @@ int main(int argc, char* argv[]) {
 
     cout << "c Results: SAT=" << num_sat << " UNSAT=" << num_unsat
          << " UNKNOWN=" << num_unknown << endl;
+    print_proof_stats();
 
     cout << "PASS" << endl;
     return 0;

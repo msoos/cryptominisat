@@ -35,7 +35,7 @@ IN THE SOFTWARE.
 #if defined _WIN32
     #define MPICOSAT_DLL_PUBLIC __declspec(dllexport)
 #else
-    #define MPICOSAT_DLL_PUBLIC __attribute__ ((visibility ("default")))
+    #define MPICOSAT_DLL_PUBLIC
 #endif
 
 /*------------------------------------------------------------------------*/

@@ -1,0 +1,8 @@
+c The output is one of the inputs, used to give UNSAT
+c RUN: %solver %s | %OutputCheck %s
+c RUN: %solver --maxsol 1000 %s > %t.all
+c RUN: grep -c '^s SATISFIABLE' %t.all | grep -x 1
+c CHECK: ^s SATISFIABLE$
+p cnf 4 2
+b 4 -2 -3 1 0 3 2
+b 4 3 0 2

@@ -56,13 +56,15 @@ jobs:
         -DSTATIC_BINARY=OFF \
         -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
         -S . -B build
-        cmake --build build --parallel
+        cmake --build build --parallel 4
 
     - name: Test
       run: ctest --test-dir build --output-on-failure --no-tests=error --parallel 4
 
   build:
     runs-on: ${{ matrix.os }}
+    env:
+      COMPILER_LAUNCHER: ${{ matrix.os != 'macos-15-intel' && 'ccache' || '' }}
 
     strategy:
       fail-fast: true
@@ -135,8 +137,9 @@ jobs:
         path: project
         submodules: 'true'
 
+    # Homebrew has no Intel macOS bottles any more: installing ccache builds LLVM and Rust for hours
     - name: Set up ccache
-      if: "!contains(matrix.os, 'windows')"
+      if: "!contains(matrix.os, 'windows') && matrix.os != 'macos-15-intel'"
       uses: hendrikmuhs/ccache-action@v1
       with:
         key: ${{ matrix.os }}-${{ matrix.build_type }}-${{ matrix.shared_libs }}-${{ matrix.nocadical }}
@@ -168,7 +171,7 @@ jobs:
         -DIPASIR=ON \
         -DNOCADICAL=${{ matrix.nocadical }} \
         -DBUILD_SHARED_LIBS=${{ matrix.shared_libs }} \
-        -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+        -DCMAKE_C_COMPILER_LAUNCHER=$COMPILER_LAUNCHER -DCMAKE_CXX_COMPILER_LAUNCHER=$COMPILER_LAUNCHER \
         -S ..
         cmake --build . --config ${{matrix.build_type}} -v
 

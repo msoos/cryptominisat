@@ -8,11 +8,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796331972,
-        "narHash": "sha256-oSVWuOmpuC0BmVI8vnktDJSBHv3Q/x/Yc6reijuzUOs=",
+        "lastModified": 1798209764,
+        "narHash": "sha256-TL8CJxvCv99tWDVCSOhxsD+jvXq6C4UoN6/8VHjbIfk=",
         "owner": "meelgroup",
         "repo": "cadiback",
-        "rev": "a214a0e5ef5de1274489cefae5598662160768e4",
+        "rev": "04333fb56ddaf5b1f257134678665ae33bdaf4cf",
         "type": "github"
       },
       "original": {
@@ -30,11 +30,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795561314,
-        "narHash": "sha256-SRnmd/zSVy/wRB6ddCZtpbeyjyCXHjnpWBbQhzhskac=",
+        "lastModified": 1797888573,
+        "narHash": "sha256-qD5GqtMr0CSx4McbW1u/sTtCLOeQ6FyVZgGZvbKL5gU=",
         "owner": "meelgroup",
         "repo": "cadical",
-        "rev": "c3fa517de47e7089cd80b491397cd333b1938302",
+        "rev": "d1e3f416dbe0680bdfc2eaa5327071e74d83e4d8",
         "type": "github"
       },
       "original": {

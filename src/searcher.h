@@ -361,6 +361,7 @@ class Searcher : public HyperEngine
 
         // Fast backward for Arjun
         lbool new_decision_fast_backw();
+        void print_fast_backw_progress();
         void create_new_fast_backw_assumption();
 
         ///////////////

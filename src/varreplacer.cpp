@@ -143,7 +143,7 @@ bool VarReplacer::enqueueDelayedEnqueue() {
                     *solver->frat << add << nid << lit
                         << fratchain << eqbin << id << fin;
                     solver->enqueue_registered_unit<false>(lit, nid);
-                    *solver->frat << del << id << lit0 << fin;
+                    *solver->frat << del << id << lit0 << fratchain << nid << eqbin_for(~lit0) << fin;
                 } else {
                     //the delayed unit becomes THE unit clause of the var
                     solver->enqueue_registered_unit<false>(lit, id);
@@ -165,7 +165,12 @@ bool VarReplacer::enqueueDelayedEnqueue() {
             solver->ok = false;
         } else {
             //it's already set, delete
-            *solver->frat << del << id << lit0 << fin;
+            *solver->frat << del << id << lit0;
+            if (fr) {
+                *solver->frat << fratchain << solver->unit_cl_IDs[lit.var()];
+                if (eqbin != 0) *solver->frat << eqbin_for(~lit0);
+            }
+            *solver->frat << fin;
         }
     }
     delayedEnqueue.clear();
@@ -307,7 +312,7 @@ void VarReplacer::delete_frat_cls()
 {
     if (!solver->frat->incremental()) // for incremental we need to keep the reason for equivalences
       for(const auto& f: bins_for_frat) {
-	  *solver->frat << del << std::get<0>(f) << std::get<1>(f) << std::get<2>(f) << fin;
+	  *solver->frat << del << eqcl << std::get<0>(f) << std::get<1>(f) << std::get<2>(f) << fin;
       }
     bins_for_frat.clear();
     eqbin_ids.clear();
@@ -357,9 +362,9 @@ bool VarReplacer::replace_one_xor_clause(Xor& x) {
                     *solver->frat << delx << *old_x << fin;
                     delete old_x;
                     *solver->frat << delx << bin_XID << bin << fin;
-                    *solver->frat << del << id2 << bin << fin;
+                    *solver->frat << del << redcl << id2 << bin << fin;
                     bin[0] ^= true; bin[1] ^= true;
-                    *solver->frat << del << id1 << bin << fin;
+                    *solver->frat << del << redcl << id1 << bin << fin;
                 }
                 go_again = true;
                 break;
@@ -448,7 +453,14 @@ inline void VarReplacer::updateBin(
 
         //Drat -- Delete only once
         if (orig_lit1 < orig_lit2) {
-            (*solver->frat) << del << i->get_id() << orig_lit1 << orig_lit2 << fin;
+            (*solver->frat) << del << (i->red() ? redcl : irredcl) << i->get_id() << orig_lit1 << orig_lit2;
+            if (solver->frat->enabled()) {
+                *solver->frat << fratchain;
+                if (lit1 == lit2) *solver->frat << solver->clause_id;
+                if (lit1 != orig_lit1) *solver->frat << eqbin_for(~orig_lit1);
+                if (lit2 != orig_lit2) *solver->frat << eqbin_for(~orig_lit2);
+            }
+            *solver->frat << fin;
         }
 
         return;
@@ -478,7 +490,14 @@ inline void VarReplacer::updateBin(
             *solver->frat << orig_ID;
         }
         *solver->frat << fin;
-        *solver->frat<< del << i->get_id() << orig_lit1 << orig_lit2 << fin;
+        *solver->frat<< del << (i->red() ? redcl : irredcl) << i->get_id() << orig_lit1 << orig_lit2;
+        if (solver->frat->enabled()) {
+            *solver->frat << fratchain;
+            if (lit1 != orig_lit1) *solver->frat << eqbin_for(~orig_lit1);
+            if (lit2 != orig_lit2) *solver->frat << eqbin_for(~orig_lit2);
+            *solver->frat << ID;
+        }
+        *solver->frat << fin;
         Watched* i2 = findWatchedOfBinMaybe(solver->watches, orig_lit2, orig_lit1, i->red(), orig_ID);
         if (i2) i2->set_ID(ID);
         else find_watched_of_bin(solver->watches, lit2, orig_lit1, i->red(), orig_ID).set_ID(ID);
@@ -652,10 +671,14 @@ bool VarReplacer::replace_set(vector<ClOffset>& cs) {
         const Lit orig_lit2 = c[1];
 
         tmp_upd_eqbins.clear();
+        tmp_upd_eqbins_back.clear();
         for (Lit& l: c) {
             if (isReplaced_fast(l)) {
                 changed = true;
-                if (solver->frat->enabled()) tmp_upd_eqbins.push_back(eqbin_for(l));
+                if (solver->frat->enabled()) {
+                    tmp_upd_eqbins.push_back(eqbin_for(l));
+                    tmp_upd_eqbins_back.push_back(eqbin_for(~l));
+                }
                 l = get_lit_replaced_with_fast(l);
                 run_stats.replaced_lits++;
             }
@@ -729,7 +752,10 @@ bool VarReplacer::handleUpdatedClause(
     }
     delayed_attach_or_free.push_back(&c);
 
+    for (const auto& id: tmp_upd_eqbins_back) solver->frat->delayed_reason(id);
     if (satisfied) {
+        if (solver->frat->enabled() && solver->value(c[i]) == l_True)
+            solver->frat->delayed_reason(solver->unit_cl_IDs[c[i].var()]);
         (*solver->frat) << findelay;
         c.shrink(c.size()); //needed to make clause cleaner happy
         solver->watches.smudge(orig_lit1);
@@ -742,6 +768,7 @@ bool VarReplacer::handleUpdatedClause(
     (*solver->frat) << add << c;
     if (solver->frat->enabled()) {
         (*solver->frat) << fratchain << solver->chain << tmp_upd_eqbins << orig_id;
+        solver->frat->delayed_reason(c.stats.id);
     }
     (*solver->frat) << fin << findelay;
 
@@ -894,10 +921,10 @@ bool VarReplacer::handleAlreadyReplaced(const Lit lit1, const Lit lit2)
         if (solver->frat->enabled()) *solver->frat << fratchain << u1 << u2;
         *solver->frat << fin;
         (*solver->frat)
-        << del << u2 << ~lit1 << fin
-        << del << u1 << lit1 << fin
-        << del << b2 << lit1 << ~lit2 << fin
-        << del << b1 << ~lit1 << lit2 << fin;
+        << del << redcl << u2 << ~lit1 << fin
+        << del << redcl << u1 << lit1 << fin
+        << del << redcl << b2 << lit1 << ~lit2 << fin
+        << del << redcl << b1 << ~lit1 << lit2 << fin;
         // the UNSAT one does not need to be deleted, it's automatic
         set_unsat_cl_id(solver->clause_id);
         solver->ok = false;
@@ -947,8 +974,8 @@ bool VarReplacer::replace_vars_already_set(
         if (solver->frat->enabled()) *solver->frat << fratchain << u1 << u2;
         *solver->frat << fin;
         (*solver->frat)
-        << del << u2 << lit1 << fin
-        << del << u1 << ~lit1 << fin;
+        << del << redcl << u2 << lit1 << fin
+        << del << redcl << u1 << ~lit1 << fin;
         set_unsat_cl_id(solver->clause_id);
         solver->ok = false;
     }

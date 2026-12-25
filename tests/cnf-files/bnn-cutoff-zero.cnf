@@ -1,0 +1,8 @@
+c Cutoff 0 forces the output
+c RUN: %solver %s | %OutputCheck %s
+c RUN: %solver --maxsol 1000 %s > %t.all
+c RUN: grep -c '^s SATISFIABLE' %t.all | grep -x 20
+c CHECK: ^s SATISFIABLE$
+p cnf 7 2
+b -2 6 -4 -5 0 2 7
+b -1 3 0 0 -7

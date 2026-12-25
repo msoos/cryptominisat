@@ -309,7 +309,6 @@ if(IPASIR)
 endif()
 
 cmsat_add_public_header(cryptominisat5 ${CMAKE_CURRENT_SOURCE_DIR}/cryptominisat_c.h)
-cmsat_add_public_header(cryptominisat5 ${CMAKE_CURRENT_SOURCE_DIR}/mpicosat/mpicosat.h)
 cmsat_add_public_header(cryptominisat5 ${CMAKE_CURRENT_SOURCE_DIR}/cryptominisat.h)
 cmsat_add_public_header(cryptominisat5 ${CMAKE_CURRENT_SOURCE_DIR}/solvertypesmini.h)
 cmsat_add_public_header(cryptominisat5 ${CMAKE_CURRENT_SOURCE_DIR}/dimacsparser.h)
@@ -388,13 +387,6 @@ set_target_properties(oracle PROPERTIES
 if(WIN32)
     set_target_properties(oracle PROPERTIES OUTPUT_NAME oraclewin)
 endif()
-install(TARGETS oracle
-    LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
-    ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
-    RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
-    PUBLIC_HEADER DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/oracle"
-)
-
 get_target_property(oracle_public_headers oracle PUBLIC_HEADER)
 set(ORACLE_HEADER_DEST "${PROJECT_BINARY_DIR}/include/oracle")
 add_custom_target(CopyPublicHeaders_oracle ALL)
@@ -428,10 +420,6 @@ set_target_properties(oracle-bin PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR}
     INSTALL_RPATH_USE_LINK_PATH TRUE
 )
-install(TARGETS oracle-bin
-    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-)
-
 # checks the oracle against CaDiCaL
 if(NOT NOCADICAL)
     add_executable(assump_fuzz_oracle

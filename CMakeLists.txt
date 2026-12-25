@@ -18,7 +18,7 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 # THE SOFTWARE.
 
-cmake_minimum_required(VERSION 3.18 FATAL_ERROR)
+cmake_minimum_required(VERSION 3.20 FATAL_ERROR)
 
 # CMP0092 (disable /W3 on MSVC by default) was introduced in 3.15; guard needed
 if(POLICY CMP0092)
@@ -74,7 +74,7 @@ set(CMAKE_EXPORT_PACKAGE_REGISTRY OFF)
 project(cryptominisat5)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_C_STANDARD 99)
-set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 include(GNUInstallDirs)
 include(GenerateExportHeader)
@@ -278,15 +278,21 @@ else()
 endif()
 
 option(ENABLE_TESTING "Enable testing" OFF)
+if(ENABLE_TESTING)
+    add_compile_definitions(ENABLE_BNN) # fuzz.py needs the DIMACS parser to accept BNNs
+endif()
+option(X86_EXTENSIONS "Use POPCNT and SSE4.2 on x86 (not in the x86-64 baseline)" ON)
 
 if(NOT WIN32)
     if(NOT ENABLE_TESTING AND ${CMAKE_SYSTEM_NAME} MATCHES "Linux")
         add_cxx_flag_if_supported("-fvisibility=hidden")
+        add_c_flag_if_supported("-fvisibility=hidden")
     endif()
 
-    add_cxx_flag_if_supported("-msse4.2")
-    add_cxx_flag_if_supported("-mpopcnt")
-    add_cxx_flag_if_supported("-mpclmul")
+    if(X86_EXTENSIONS)
+        add_cxx_flag_if_supported("-msse4.2")
+        add_cxx_flag_if_supported("-mpopcnt")
+    endif()
     if(CMAKE_BUILD_TYPE STREQUAL "Release")
       # add_cxx_flag_if_supported("-flto")
       # add_c_flag_if_supported("-flto")
@@ -459,7 +465,7 @@ else()
         else()
             FetchContent_Declare(cadical
                 GIT_REPOSITORY https://github.com/meelgroup/cadical
-                GIT_TAG        master
+                GIT_TAG        rel-3.0.1-meel.2
                 GIT_SHALLOW    TRUE)
             FetchContent_MakeAvailable(cadical)
             message(STATUS "CaDiCaL: fetched from GitHub")
@@ -472,7 +478,7 @@ else()
         else()
             FetchContent_Declare(cadiback
                 GIT_REPOSITORY https://github.com/meelgroup/cadiback
-                GIT_TAG        main
+                GIT_TAG        rel-0.4.0
                 GIT_SHALLOW    TRUE)
             FetchContent_MakeAvailable(cadiback)
             message(STATUS "CaDiBaCk: fetched from GitHub")

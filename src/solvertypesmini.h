@@ -265,6 +265,13 @@ struct FastBackwData {
     uint32_t cur_max_confl = 0;
     uint32_t indep_because_ran_out_of_confl = 0;
     uint64_t start_sumConflicts;
+
+    //Progress
+    uint32_t verb = 0;
+    uint32_t num_dep = 0;
+    uint32_t num_indep = 0;
+    double start_time = 0;
+    double last_print_time = 0;
 };
 
 class BNN
@@ -422,7 +429,7 @@ public:
         char c = str[at];
         if (c < '0' || c > '9') {
             std::cerr
-            << "PARSE ERROR! Unexpected char (dec: '" << c << ")"
+            << "PARSE ERROR! Unexpected " << (c ? std::string("char '") + c + "'" : "end of line")
             << " At line " << line_num
             << " we expected a number"
             << std::endl;

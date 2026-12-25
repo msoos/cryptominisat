@@ -637,12 +637,21 @@ bool CNF::no_marked_clauses() const
     return true;
 }
 
-void CNF::add_xlrup(FILE* os, const bool binary) {
+void CNF::add_xlrup(FILE* os, const bool binary, const bool del_reasons) {
     if (frat) delete frat;
-    frat = new XLRUPFile(inter_to_outerMain, binary);
+    auto* xlrup = new XLRUPFile(inter_to_outerMain, binary, del_reasons);
+    if (del_reasons) xlrup->set_unit_id([this](const Lit l) {
+        return l.var() < unit_cl_IDs.size() && value(l) == l_True ? unit_cl_IDs[l.var()] : 0; });
+    frat = xlrup;
     frat->setFile(os);
     frat->set_sumconflicts_ptr(&sum_conflicts);
     frat->set_sqlstats_ptr(sql_stats);
+}
+
+void CNF::stop_xlrup() {
+    frat->flush();
+    delete frat;
+    frat = new Frat;
 }
 
 

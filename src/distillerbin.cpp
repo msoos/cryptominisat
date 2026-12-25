@@ -161,10 +161,21 @@ void DistillerBin::set_cands_marked(const Lit lit1, const bool mark)
     }
 }
 
-void DistillerBin::remove_bin(const Lit lit1, const Lit lit2, const int32_t ID)
+void DistillerBin::remove_bin(const Lit lit1, const Lit lit2, const int32_t ID, const vector<int32_t>& implied_by)
 {
     solver->detach_bin_clause(lit1, lit2, false, ID);
-    (*solver->frat) << del << ID << lit1 << lit2 << fin;
+    (*solver->frat) << del << ID << lit1 << lit2 << fratchain << implied_by << fin;
+}
+
+vector<int32_t> DistillerBin::trail_reasons(const PropBy confl)
+{
+    vector<int32_t> ids;
+    if (!solver->frat->enabled()) return ids;
+    vector<int32_t> rsns;
+    solver->collect_trail_seg_hints(solver->trail_begin_of_level(0), ids, rsns);
+    if (!confl.isnullptr()) rsns.push_back(solver->get_confl_id(confl, ids));
+    ids.insert(ids.end(), rsns.begin(), rsns.end());
+    return ids;
 }
 
 // Tests all irred bins (lit1, x) with a single propagation of ~lit1, with all
@@ -197,6 +208,7 @@ bool DistillerBin::go_through_bins(const Lit lit1)
     assert(solver->decision_level() == 0);
     set_cands_marked(lit1, true);
     to_rem.clear();
+    to_rem_reasons.clear();
     fallback.clear();
     bool timeout = false;
 
@@ -207,22 +219,30 @@ bool DistillerBin::go_through_bins(const Lit lit1)
     } else {
         for(const auto& c: cands) {
             const lbool val = solver->value(c.lit2);
-            if (val == l_True) to_rem.push_back(c);
-            else if (val == l_False) fallback.push_back(c);
+            if (val == l_True) {
+                to_rem.push_back(c);
+                if (solver->frat->enabled()) to_rem_reasons.push_back(trail_reasons(PropBy()));
+            } else if (val == l_False) fallback.push_back(c);
             else {
                 if (out_of_budget()) { timeout = true; break; }
                 solver->new_decision_level();
                 solver->enqueue<true>(~c.lit2);
-                const bool confl = !solver->propagate<true, false, true>().isnullptr();
+                const PropBy confl = solver->propagate<true, false, true>();
+                if (!confl.isnullptr()) {
+                    to_rem.push_back(c);
+                    if (solver->frat->enabled()) to_rem_reasons.push_back(trail_reasons(confl));
+                }
                 solver->cancel_until<false, true>(1);
-                if (confl) to_rem.push_back(c);
             }
         }
     }
     solver->cancel_until<false, true>(0);
     set_cands_marked(lit1, false);
 
-    for(const auto& c: to_rem) remove_bin(lit1, c.lit2, c.ID);
+    for(size_t i = 0; i < to_rem.size(); i++) {
+        if (to_rem_reasons.empty()) remove_bin(lit1, to_rem[i].lit2, to_rem[i].ID);
+        else remove_bin(lit1, to_rem[i].lit2, to_rem[i].ID, to_rem_reasons[i]);
+    }
     run_stats.cl_removed += to_rem.size();
 
     // Implies a unit, needs the per-bin path for the proof
@@ -254,6 +274,8 @@ bool DistillerBin::try_distill_bin(
     find_watched_of_bin(solver->watches, lit1, lit2, false, ID).mark_bin_cl();
     find_watched_of_bin(solver->watches, lit2, lit1, false, ID).mark_bin_cl();
 
+    vector<int32_t> reasons;
+    bool have_reasons = false;
     solver->new_decision_level();
     PropBy confl;
     solver->enqueue<true>(~lit1);
@@ -262,6 +284,8 @@ bool DistillerBin::try_distill_bin(
     if (confl.isnullptr()) {
         if (solver->value(lit2) == l_True) {
             //clause can be removed
+            reasons = trail_reasons(PropBy());
+            have_reasons = true;
             confl = PropBy(ClOffset(0));
         } else if (solver->value(lit2) == l_False) {
             //Unit derived. Hints: the propagations from ~lit1, then the bin
@@ -294,9 +318,9 @@ bool DistillerBin::try_distill_bin(
     }
 
     if (!confl.isnullptr()) {
+        if (!have_reasons) reasons = trail_reasons(confl);
         solver->cancel_until<false, true>(0);
-        solver->detach_bin_clause(lit1, lit2, false, ID);
-        (*solver->frat) << del << ID << lit1 << lit2 << fin;
+        remove_bin(lit1, lit2, ID, reasons);
         run_stats.cl_removed++;
         return true;
     }

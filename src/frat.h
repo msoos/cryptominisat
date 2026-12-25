@@ -24,11 +24,18 @@ THE SOFTWARE.
 
 #include <vector>
 #include <cstdio>
+#include <algorithm>
 #include <charconv>
+#include <functional>
+#include <iostream>
 
 #include "clause.h"
+#include "constants.h"
 #include "sqlstats.h"
 #include "xor.h"
+#ifdef SLOW_DEBUG
+#include "frat_check.h"
+#endif
 
 using std::vector;
 
@@ -36,7 +43,8 @@ using std::vector;
 namespace CMSat {
 
   enum FratFlag{fin, deldelay, deldelayx, del, delx, findelay, add, addx, origcl, origclx, fratchain, finalcl, finalx, reloc,
-      implyclfromx, implyxfromcls, weakencl, restorecl, assump, unsatcore, modelF};
+      implyclfromx, implyxfromcls, weakencl, restorecl, assump, unsatcore, modelF,
+      irredcl, redcl, eqcl, lemmacl};
   enum FratOutcome{satisfiable, unsatisfiable, unknown};
 
 class Frat
@@ -50,6 +58,8 @@ public:
     virtual void forget_delay() { }
     virtual bool get_conf_id() { return false; }
     virtual bool something_delayed() { return false; }
+    virtual bool del_reasons_enabled() { return false; }
+    virtual void delayed_reason(const int32_t) { } //ID that implies the clause of the delayed deletion
     virtual Frat& operator<<(const int32_t) { return *this; }
     Frat& operator<<(const vector<int32_t>& ids) {
         if (!enabled()) return *this;
@@ -77,19 +87,24 @@ public:
 class XLRUPFile: public Frat
 {
 public:
-    XLRUPFile(vector<uint32_t>& _inter_to_outerMain, const bool _binary) :
+    XLRUPFile(vector<uint32_t>& _inter_to_outerMain, const bool _binary, const bool _del_reasons = false) :
         binary(_binary),
+        del_reasons(_del_reasons),
         inter_to_outer(_inter_to_outerMain)
     {}
     ~XLRUPFile() override { flush(); }
 
     bool enabled() override { return true; }
+    bool del_reasons_enabled() override { return del_reasons; }
     void setFile(FILE* _file) override { file = _file; }
+    //ID of the unit clause of a literal, 0 if there is none
+    void set_unit_id(std::function<int32_t(Lit)> f) { unit_id = std::move(f); }
     void set_sumconflicts_ptr(uint64_t* _sum_conflicts) override { sum_conflicts = _sum_conflicts; }
     void set_sqlstats_ptr(SQLStats* _sql_stats) override { sql_stats = _sql_stats; }
     FILE* getFile() override { return file; }
     void flush() override { if (file) { write_buf(); fflush(file); } }
     bool something_delayed() override { return delayed_filled; }
+    void delayed_reason(const int32_t id) override { assert(delayed_filled); if (id != 0) delayed.hints.push_back(id); }
     void forget_delay() override { delayed_filled = false; filling_delayed = false; }
 
     Frat& operator<<(const int32_t id) override
@@ -115,6 +130,7 @@ public:
         assert(!st.have_id);
         st.id = cl.stats.id;
         st.have_id = true;
+        if (cl.red()) st.what = redcl;
         for(const Lit l: cl) st.lits.push_back(l);
         return *this;
     }
@@ -150,6 +166,7 @@ public:
                 assert(!delayed_filled);
                 delayed = Step();
                 delayed.kind = del;
+                last_added.id = 0;
                 filling_delayed = true;
                 break;
             case FratFlag::deldelayx:
@@ -160,11 +177,19 @@ public:
                 break;
             case FratFlag::findelay:
                 assert(delayed_filled);
+                if (del_reasons && delayed.kind == del && delayed.hints.empty() && replaces(last_added, delayed))
+                    delayed.hints.push_back(last_added.id);
                 write_step(delayed);
                 forget_delay();
                 break;
             case FratFlag::fratchain:
                 cur().in_hints = true;
+                break;
+            case FratFlag::irredcl:
+            case FratFlag::redcl:
+            case FratFlag::eqcl:
+            case FratFlag::lemmacl:
+                cur().what = flag;
                 break;
             case FratFlag::fin:
                 if (filling_delayed) {
@@ -174,6 +199,7 @@ public:
                     write_step(current);
                     if (sql_stats && is_addition(current.kind))
                         sql_stats->set_id_confl(current.id, *sum_conflicts);
+                    if (del_reasons && delayed_filled && current.kind == add) std::swap(last_added, current);
                     current = Step();
                 }
                 break;
@@ -190,6 +216,7 @@ public:
 private:
     struct Step {
         FratFlag kind = fin;
+        FratFlag what = irredcl;
         int32_t id = 0;
         bool have_id = false;
         bool in_hints = false;
@@ -198,6 +225,16 @@ private:
     };
 
     Step& cur() { return filling_delayed ? delayed : current; }
+    static bool replaces(const Step& a, const Step& b)
+    {
+        return a.id != 0 && a.id != b.id && std::ranges::all_of(a.lits, [&](const Lit l) {
+            return std::ranges::find(b.lits, l) != b.lits.end(); });
+    }
+    int32_t satisfied_by(const Step& st) const
+    {
+        if (unit_id) for(const Lit l: st.lits) if (const int32_t id = unit_id(l); id != 0 && id != st.id) return id;
+        return 0;
+    }
     static bool is_addition(const FratFlag k)
     {
         return k == add || k == addx || k == implyclfromx || k == implyxfromcls;
@@ -259,9 +296,11 @@ private:
     void write_step(const Step& st)
     {
         if (done) return;
+        SLOW_DEBUG_DO(check_step(st));
         switch (st.kind) {
             case FratFlag::add:
-                write_derived("", "a", st);
+                if (st.what == lemmacl) write_derived("l ", "l", st);
+                else write_derived("", "a", st);
                 end_step();
                 if (st.lits.empty()) done = true;
                 break;
@@ -284,9 +323,14 @@ private:
             case FratFlag::weakencl:
                 //the text line leads with an id the checker ignores
                 if (!binary) { put_dec(st.id); put_c(' '); }
-                put_c('d');
+                put_c(!del_reasons ? 'd' : st.kind == FratFlag::weakencl ? 'w' : st.what == redcl ? 'r' : st.what == eqcl ? 'e' : 'd');
                 put_hint(st.id);
                 end_list();
+                if (del_reasons) {
+                    const bool search = st.kind == FratFlag::del && st.what == irredcl && st.hints.empty();
+                    if (const int32_t id = search ? satisfied_by(st) : 0; id != 0) put_hint(id);
+                    put_hints(st.hints);
+                }
                 end_step();
                 break;
             case FratFlag::delx:
@@ -301,8 +345,14 @@ private:
                 put_lits(st.lits);
                 end_step();
                 break;
-            //dropped: inputs are numbered by position, no finalization
             case FratFlag::origcl:
+                if (!del_reasons) break; //inputs are numbered by position
+                put_s(binary ? "o" : "o ");
+                put_id(st.id);
+                put_lits(st.lits);
+                end_step();
+                break;
+            //dropped: no finalization
             case FratFlag::finalcl:
             case FratFlag::finalx:
             case FratFlag::restorecl:
@@ -318,13 +368,49 @@ private:
         if (done) flush();
     }
 
+    #ifdef SLOW_DEBUG
+    void check_step(const Step& st)
+    {
+        FratCheck::Cl cl;
+        for(const Lit l: st.lits) cl.push_back(((int)inter_to_outer[l.var()] + 1) * (l.sign() ? -1 : 1));
+        std::string err;
+        switch (st.kind) {
+            case FratFlag::origcl: err = checker.input(st.id, cl); break;
+            case FratFlag::add: err = checker.derived(st.id, cl, st.hints); break;
+            case FratFlag::implyclfromx: err = checker.from_xor(st.id, cl, st.hints); break;
+            case FratFlag::del: err = checker.removed(st.id, st.hints); break;
+            case FratFlag::weakencl: err = checker.weakened(st.id, st.hints); break;
+            case FratFlag::origclx:
+            case FratFlag::addx:
+            case FratFlag::implyxfromcls: checker.add_xor(st.id); break;
+            case FratFlag::delx: err = checker.remove_xor(st.id); break;
+            default: break;
+        }
+        if (err.empty()) return;
+        flush();
+        std::cerr << "ERROR: wrong step in the proof, kind " << st.kind << " ID " << st.id << ":" << FratCheck::to_str(cl)
+            << " -- " << err << std::endl;
+        for(const auto& h: st.hints) std::cerr << "  hint " << checker.describe(h) << std::endl;
+        release_assert(false && "wrong step in the proof");
+    }
+    FratCheck checker;
+    #endif
+
     const bool binary;
+    //Not XLRUP: deletions have the IDs that imply the clause. 'd': irredundant, 'w': weakened (the IDs are
+    //its resolvents on the eliminated variable, without tautologies and those that the others imply),
+    //'r': redundant or only there for the proof, 'e': equivalence of a replaced variable.
+    //Also has the inputs, as 'o'.
+    //'l': only there because the IDs of a later removal or lemma have it
+    const bool del_reasons;
     vector<char> buf;
     uint64_t* sum_conflicts = nullptr;
     SQLStats* sql_stats = nullptr;
     FILE* file = nullptr;
     Step current;
     Step delayed;
+    Step last_added; //since the delayed deletion
+    std::function<int32_t(Lit)> unit_id;
     bool filling_delayed = false;
     bool delayed_filled = false;
     bool done = false;

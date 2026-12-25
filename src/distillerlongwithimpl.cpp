@@ -123,6 +123,11 @@ bool DistillerLongWithImpl::subsume_clause_with_watch(
         }
         watch_based_data.subBin++;
         isSubsumed = true;
+        if (solver->frat->enabled()) {
+            const size_t at = std::find(lits2.begin(), lits2.end(), wit->lit2()) - lits2.begin();
+            if (at >= cl.size()) sub_bin_ids.push_back(ext_bin_ids[at - cl.size()]);
+            sub_bin_ids.push_back(wit->get_id());
+        }
         return true;
     }
 
@@ -133,6 +138,7 @@ bool DistillerLongWithImpl::subsume_clause_with_watch(
     ) {
         seen2[(~(wit->lit2())).toInt()] = 1;
         lits2.push_back(~(wit->lit2()));
+        if (solver->frat->enabled()) ext_bin_ids.push_back(wit->get_id());
     }
 
     return false;
@@ -188,6 +194,8 @@ bool DistillerLongWithImpl::sub_str_cl_with_watch( ClOffset& offset , const bool
     isSubsumed = false;
     thisremLitBin = 0;
     str_bin_ids.clear();
+    ext_bin_ids.clear();
+    sub_bin_ids.clear();
 
     //Fill 'seen'
     lits2.clear();
@@ -325,7 +333,8 @@ bool DistillerLongWithImpl::sub_str_all_cl_with_watch(
         if (red && !solver->reduceDB->likely_to_be_kept(*solver->cl_alloc.ptr(offset)))
             goto copy;
         if (sub_str_cl_with_watch(offset, also_strengthen)) {
-            solver->detach_clause(offset);
+            if (isSubsumed) *solver->frat << del << *solver->cl_alloc.ptr(offset) << fratchain << sub_bin_ids << fin;
+            solver->detach_clause(offset, !isSubsumed);
             solver->free_cl(offset);
             continue;
         }

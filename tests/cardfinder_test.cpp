@@ -22,6 +22,8 @@ THE SOFTWARE.
 
 #include "gtest/gtest.h"
 
+#include <random>
+
 #include "src/solver.h"
 #include "src/cardfinder.h"
 #include "src/solverconf.h"
@@ -189,6 +191,27 @@ TEST_F(card_finder, find_two_product)
 
     lits = finder->get_cards()[2];
     EXPECT_EQ(lits, str_to_cl("1, 2, 3, 4, 5, 6, 7, 8, 9"));
+}
+
+TEST(card_finder_many, more_cards_than_literals)
+{
+    std::mt19937 rnd(1);
+    size_t most = 0;
+    for (int round = 0; round < 200; round++) {
+        std::atomic<bool> must_inter(false);
+        SolverConf conf;
+        Solver s(&conf, &must_inter);
+        s.new_vars(20);
+        for (int i = 0; i < 180 && s.okay(); i++) {
+            const uint32_t a = rnd() % 20, b = rnd() % 20;
+            if (a != b) s.add_clause_outside({Lit(a, rnd() % 2), Lit(b, rnd() % 2)});
+        }
+        if (!s.okay() || s.trail_size() != 0) continue;
+        CardFinder finder(&s);
+        finder.find_cards();
+        most = std::max(most, finder.get_cards().size());
+    }
+    EXPECT_GT(most, 2*20U);
 }
 
 int main(int argc, char **argv) {
