@@ -3576,7 +3576,8 @@ bool OccSimplifier::find_ite_gate(
     for(uint32_t i = 0; i < a.size() && limit >= 0; i++, limit--) {
         const Watched& w = a[i];
         if (w.is_bin() || w.is_bnn()) {
-            SLOW_DEBUG_DO(if (w.is_bin()) assert(!w.red()));
+            //recover_ite_gates() has the redundant ones, too
+            SLOW_DEBUG_DO(if (w.is_bin()) assert(!w.red() || out_a_all));
             continue;
         }
 

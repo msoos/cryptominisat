@@ -410,6 +410,42 @@ TEST(del_reasons, random_or_gates_keep_the_count)
     }
 }
 
+//Nothing is written after stop_xlrup(), not even when the solver is destroyed, and the solver still works
+TEST(del_reasons, stop)
+{
+    std::mt19937 rnd(3);
+    char* buf = nullptr;
+    size_t size = 0;
+    FILE* f = open_memstream(&buf, &size);
+    const auto cls = random_cnf(rnd, 30);
+    {
+        SATSolver s;
+        s.set_xlrup_del_reasons(f, true);
+        s.new_vars(60);
+        auto add = [&](const int shift) {
+            for (const auto& c: cls) {
+                vector<Lit> lits;
+                for (const int l: c) lits.push_back(Lit(std::abs(l)-1+shift, l < 0));
+                s.add_clause(lits);
+            }
+        };
+        add(0);
+        s.simplify(nullptr, &all_passes);
+        s.stop_xlrup();
+        fflush(f);
+        const size_t before = size;
+        EXPECT_GT(before, 0U);
+        const bool was_ok = s.okay();
+        add(30);
+        s.simplify(nullptr, &all_passes);
+        EXPECT_EQ(s.solve() == l_True, was_ok);
+        fflush(f);
+        EXPECT_EQ(size, before);
+    }
+    fclose(f);
+    free(buf);
+}
+
 int main(int argc, char **argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

@@ -489,6 +489,14 @@ void HyperEngine::add_useless_bin_reason(const int32_t id, Lit from, const Lit t
     useless_bin_reasons.push_back(std::move(r));
 }
 
+void HyperEngine::clear_useless_bins()
+{
+    uselessBin.clear();
+    useless_bin_reasons.clear();
+    for (const auto& b: useless_never_added) *frat << del << redcl << b.get_id() << b.get_lit1() << b.get_lit2() << fin;
+    useless_never_added.clear();
+}
+
 void HyperEngine::remove_bin_clause(Lit lit, const int32_t ID)
 {
     //The binary clause we should remove
@@ -516,7 +524,8 @@ void HyperEngine::remove_bin_clause(Lit lit, const int32_t ID)
         if (it != need_to_add_bin_clause.end()) {
             prop_stats.otf_hyper_time += 2;
             //FRAT: its add was emitted at creation, delete it
-            *frat << del << redcl << it->get_id() << it->get_lit1() << it->get_lit2() << fin;
+            if (frat->del_reasons_enabled()) useless_never_added.push_back(*it);
+            else *frat << del << redcl << it->get_id() << it->get_lit1() << it->get_lit2() << fin;
             need_to_add_bin_clause.erase(it);
         }
         //This will subsume the clause later, so don't remove it

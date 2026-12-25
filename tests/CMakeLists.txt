@@ -136,6 +136,7 @@ set (MY_TESTS
     scc_test
     del_reasons_test
     frat_test
+    frat_check_test
     vrepl_test
     clause_cleaner_test
     distiller_test

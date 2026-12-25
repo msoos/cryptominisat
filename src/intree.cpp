@@ -338,8 +338,7 @@ bool InTree::handle_lit_popped_from_queue(
             removed_irred_bin += a;
             removed_red_bin += b;
         }
-        solver->uselessBin.clear();
-        solver->useless_bin_reasons.clear();
+        solver->clear_useless_bins();
         //FRAT: their adds were emitted at creation, delete before dropping
         for(const auto& b: solver->need_to_add_bin_clause)
             *solver->frat << del << redcl << b.get_id() << b.get_lit1() << b.get_lit2() << fin;

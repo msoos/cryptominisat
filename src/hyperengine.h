@@ -53,6 +53,8 @@ public:
     set<BinaryClause> uselessBin;
     struct UselessBinReason { int32_t id; vector<int32_t> implied_by; };
     vector<UselessBinReason> useless_bin_reasons; ///< FRAT: in the order found, as one can need a later one
+    vector<BinaryClause> useless_never_added; ///< FRAT: hyper-bins, deleted with the others as their reasons can need them
+    void clear_useless_bins();
     void add_useless_bin_reason(int32_t id, Lit from, Lit to, int32_t last_id);
 
     ///Add hyper-binary clause given this bin clause

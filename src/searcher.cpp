@@ -2838,7 +2838,7 @@ lbool Searcher::solve(const uint64_t _max_confls) {
     init_restart_sched();
     STATS_DO(check_calc_satzilla_features(true));
 
-    SLOW_DEBUG_DO(assert(fast_backw.fast_backw_on || solver->check_order_heap_sanity()));
+    SLOW_DEBUG_DO(assert(solver->check_order_heap_sanity()));
     while(stats.conflicts < max_confl_per_search_solve_call && status == l_Undef) {
         //trail may be non-empty due to restart trail reuse
         if (decision_level() == 0) {
@@ -2866,7 +2866,7 @@ lbool Searcher::solve(const uint64_t _max_confls) {
         if (status == l_Undef) {
             setup_branch_strategy();
         }
-        SLOW_DEBUG_DO(assert(fast_backw.fast_backw_on || solver->check_order_heap_sanity()));
+        SLOW_DEBUG_DO(assert(solver->check_order_heap_sanity()));
 
         if (must_abort(status)) goto end;
     }
@@ -2993,7 +2993,7 @@ void Searcher::finish_up_solve(const lbool status) {
     }
 
     if (status == l_True) {
-        SLOW_DEBUG_DO(assert(fast_backw.fast_backw_on || solver->check_order_heap_sanity()));
+        SLOW_DEBUG_DO(assert(solver->check_order_heap_sanity()));
         assert(solver->prop_at_head());
         model = assigns;
         cancel_until(0);
@@ -3231,6 +3231,8 @@ std::pair<size_t, size_t> Searcher::remove_useless_bins(bool except_marked)
             if (frat->del_reasons_enabled()) gone.emplace(b.get_id(), b);
             else *frat << del << b.get_id() << b.get_lit1() << b.get_lit2() << fin;
         }
+        for (const auto& b: useless_never_added) gone.emplace(b.get_id(), b);
+        useless_never_added.clear();
         for (const auto& r: useless_bin_reasons) {
             const auto it = gone.find(r.id);
             if (it == gone.end()) continue;
@@ -3241,8 +3243,7 @@ std::pair<size_t, size_t> Searcher::remove_useless_bins(bool except_marked)
         }
         assert(gone.empty());
     }
-    uselessBin.clear();
-    useless_bin_reasons.clear();
+    clear_useless_bins();
 
     return std::make_pair(removedIrred, removedRed);
 }
@@ -3591,6 +3592,7 @@ ConflictData Searcher::find_conflict_level(PropBy& pb) {
 }
 
 bool Searcher::check_order_heap_sanity() {
+    if (fast_backw.fast_backw_on) return true; //new_decision_fast_backw() does not put them back
     if (conf.sampling_vars_set) {
         for(uint32_t outer_var: conf.sampling_vars) {
             outer_var = solver->var_replacer->get_var_replaced_with_outer(outer_var);

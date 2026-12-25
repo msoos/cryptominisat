@@ -92,6 +92,7 @@ namespace CMSat {
         int sql = 0;
         double timeout = numeric_limits<double>::max();
         bool interrupted = false;
+        bool hyperbin_without_proof = false; //what to set do_hyperbin_and_transred to in stop_xlrup()
 
         //variables and clauses added/to add.
         //This is to make it faster to add variables/clasues
@@ -1180,6 +1181,7 @@ static void start_xlrup(CMSatPrivateData* data, FILE* os, const bool binary, con
     }
 
     data->solvers[0]->add_xlrup(os, binary, del_reasons);
+    data->hyperbin_without_proof = data->solvers[0]->conf.do_hyperbin_and_transred;
     data->solvers[0]->conf.do_hyperbin_and_transred = true;
 }
 
@@ -1191,6 +1193,14 @@ DLL_PUBLIC void SATSolver::set_xlrup(FILE* os, const bool binary)
 DLL_PUBLIC void SATSolver::set_xlrup_del_reasons(FILE* os, const bool binary)
 {
     start_xlrup(data, os, binary, true);
+}
+
+DLL_PUBLIC void SATSolver::stop_xlrup()
+{
+    Solver& s = *data->solvers[0];
+    if (!s.frat->enabled()) return;
+    s.stop_xlrup();
+    s.conf.do_hyperbin_and_transred = data->hyperbin_without_proof;
 }
 
 DLL_PUBLIC void SATSolver::reserve_input_clause_ids(const uint32_t num_cls)

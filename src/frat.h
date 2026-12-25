@@ -27,10 +27,15 @@ THE SOFTWARE.
 #include <algorithm>
 #include <charconv>
 #include <functional>
+#include <iostream>
 
 #include "clause.h"
+#include "constants.h"
 #include "sqlstats.h"
 #include "xor.h"
+#ifdef SLOW_DEBUG
+#include "frat_check.h"
+#endif
 
 using std::vector;
 
@@ -291,6 +296,7 @@ private:
     void write_step(const Step& st)
     {
         if (done) return;
+        SLOW_DEBUG_DO(check_step(st));
         switch (st.kind) {
             case FratFlag::add:
                 if (st.what == lemmacl) write_derived("l ", "l", st);
@@ -361,6 +367,34 @@ private:
         //the proof is complete, let API users read it without deleting the solver
         if (done) flush();
     }
+
+    #ifdef SLOW_DEBUG
+    void check_step(const Step& st)
+    {
+        FratCheck::Cl cl;
+        for(const Lit l: st.lits) cl.push_back(((int)inter_to_outer[l.var()] + 1) * (l.sign() ? -1 : 1));
+        std::string err;
+        switch (st.kind) {
+            case FratFlag::origcl: err = checker.input(st.id, cl); break;
+            case FratFlag::add: err = checker.derived(st.id, cl, st.hints); break;
+            case FratFlag::implyclfromx: err = checker.from_xor(st.id, cl, st.hints); break;
+            case FratFlag::del:
+            case FratFlag::weakencl: err = checker.removed(st.id, st.hints); break;
+            case FratFlag::origclx:
+            case FratFlag::addx:
+            case FratFlag::implyxfromcls: checker.add_xor(st.id); break;
+            case FratFlag::delx: err = checker.remove_xor(st.id); break;
+            default: break;
+        }
+        if (err.empty()) return;
+        flush();
+        std::cerr << "ERROR: wrong step in the proof, kind " << st.kind << " ID " << st.id << ":" << FratCheck::to_str(cl)
+            << " -- " << err << std::endl;
+        for(const auto& h: st.hints) std::cerr << "  hint " << checker.describe(h) << std::endl;
+        release_assert(false && "wrong step in the proof");
+    }
+    FratCheck checker;
+    #endif
 
     const bool binary;
     //Not XLRUP: deletions have the IDs that imply the clause. 'd': irredundant, 'w': weakened,

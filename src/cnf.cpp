@@ -648,6 +648,12 @@ void CNF::add_xlrup(FILE* os, const bool binary, const bool del_reasons) {
     frat->set_sqlstats_ptr(sql_stats);
 }
 
+void CNF::stop_xlrup() {
+    frat->flush();
+    delete frat;
+    frat = new Frat;
+}
+
 
 vector<uint32_t> CNF::get_outside_lit_incidence()
 {

@@ -21,6 +21,12 @@ using std::vector;
 namespace {
 
 struct frat_test : public ::testing::Test {
+    void SetUp() override
+    {
+        #ifdef SLOW_DEBUG
+        GTEST_SKIP() << "only the format: the steps are made up, and SLOW_DEBUG checks them";
+        #endif
+    }
     void start(const bool binary, const bool del_reasons)
     {
         f = open_memstream(&buf, &size);
@@ -35,7 +41,7 @@ struct frat_test : public ::testing::Test {
     ~frat_test() override
     {
         frat.reset();
-        fclose(f);
+        if (f) fclose(f);
         free(buf);
     }
 
