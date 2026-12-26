@@ -18,6 +18,9 @@ bibtex record is [here](http://dblp.uni-trier.de/rec/bibtex/conf/sat/SoosNC09).
 
 
 ## Compiling
+You can try out CryptoMiniSat [from your
+browser](https://msoos.github.io/cryptominisat/).
+
 Use of the [release binaries](https://github.com/msoos/cryptominisat/releases)
 is _strongly_ encouraged. The second best thing to use is Nix. Simply [install
 nix](https://nixos.org/download/) and then:
