@@ -1,0 +1,66 @@
+name: pages
+
+on:
+  push:
+    branches: [ "master" ]
+  pull_request:
+    branches: [ "*" ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Setup emsdk
+      uses: mymindstorm/setup-emsdk@v14
+
+    - name: Set EMINSTALL
+      run: echo "EMINSTALL=$(em-config CACHE)/sysroot" >> $GITHUB_ENV
+
+    - name: Build GMP for wasm
+      working-directory: ${{ runner.temp }}
+      run: |
+        wget -nv https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz
+        tar xf gmp-6.3.0.tar.xz
+        cd gmp-6.3.0
+        emconfigure ./configure --disable-assembly --host wasm32 --enable-cxx --prefix=$EMINSTALL
+        emmake make -j$(nproc)
+        emmake make install
+        cd ..
+
+    - name: Build cryptominisat5.js
+      run: |
+        emcmake cmake -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+          -DENABLE_TESTING=OFF -DNOZLIB=ON -S . -B build
+        cmake --build build --target cryptominisat5-bin -j$(nproc)
+
+    - name: Assemble the site
+      run: |
+        mkdir site
+        cp html/index.html build/cryptominisat5.js build/cryptominisat5.wasm site/
+
+    - uses: actions/upload-pages-artifact@v4
+      with:
+        path: site
+
+  deploy:
+    if: github.ref == 'refs/heads/master'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+    - id: deployment
+      uses: actions/deploy-pages@v4
