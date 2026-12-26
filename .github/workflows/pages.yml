@@ -19,6 +19,9 @@ jobs:
 
     - name: Setup emsdk
       uses: mymindstorm/setup-emsdk@v14
+      with:
+        # newer ones support shared libraries, which arjun then builds: the page cannot load them
+        version: 5.0.2
 
     - name: Set EMINSTALL
       run: echo "EMINSTALL=$(em-config CACHE)/sysroot" >> $GITHUB_ENV
@@ -45,6 +48,24 @@ jobs:
       run: |
         mkdir site
         cp html/index.html build/cryptominisat5.js build/cryptominisat5.wasm site/
+
+    - name: Check that the solver runs, as the page runs it
+      working-directory: site
+      run: |
+        cat > $RUNNER_TEMP/run.cjs <<'EOF'
+        const fs = require("fs");
+        const Module = {
+          noInitialRun: true,
+          onRuntimeInitialized() {
+            Module.FS.writeFile("/input.cnf", "p cnf 4 3\n1 2 0\n-1 3 0\n2 -4 0\n");
+            Module.callMain(["/input.cnf"]);
+          },
+        };
+        new Function("Module", "require", "__dirname", "__filename", fs.readFileSync("cryptominisat5.js", "utf8"))(
+          Module, require, process.cwd(), process.cwd() + "/cryptominisat5.js");
+        EOF
+        node $RUNNER_TEMP/run.cjs | tee $RUNNER_TEMP/out || true
+        grep -E '^s SATISFIABLE' $RUNNER_TEMP/out
 
     - uses: actions/upload-pages-artifact@v4
       with:
