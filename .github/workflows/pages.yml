@@ -26,10 +26,11 @@ jobs:
     - name: Build GMP for wasm
       working-directory: ${{ runner.temp }}
       run: |
-        wget -nv https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz
+        wget -nv -T 20 -t 2 https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz ||
+          wget -nv https://gmplib.org/download/gmp/gmp-6.3.0.tar.xz
         tar xf gmp-6.3.0.tar.xz
         cd gmp-6.3.0
-        emconfigure ./configure --disable-assembly --host wasm32 --enable-cxx --prefix=$EMINSTALL
+        emconfigure ./configure --disable-assembly --host wasm32 --enable-cxx --prefix=$EMINSTALL CFLAGS=-fPIC CXXFLAGS=-fPIC
         emmake make -j$(nproc)
         emmake make install
         cd ..
